@@ -149,14 +149,21 @@ dialog p { color: var(--muted); }
 .proposal-message summary { cursor: pointer; font-size: .9rem; font-weight: 650; }
 .proposal-message .field, .proposal-message .toolbar { margin-top: .65rem; }
 .proposal-document { padding: clamp(1rem, 3vw, 2rem); background: #fff; color: #102644; overflow-wrap: anywhere; }
-.proposal-document-header { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: .4rem 1rem; border-bottom: 2px solid #163d69; padding-bottom: .8rem; margin-bottom: 1rem; }
-.proposal-document .proposal-document-brand { color: #163d69; font-size: .75rem; font-weight: 750; letter-spacing: .08em; }
+.proposal-document-header { margin-bottom: .9rem; }
+.proposal-document-masthead, .proposal-document-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .45rem 1rem; }
+.proposal-document-masthead { padding: .9rem 1rem; border-radius: .6rem; background: #484641; }
+.proposal-document-logo { display: block; width: min(100%, 9.25rem); height: auto; }
+.proposal-document .proposal-document-brand { color: #faf9f7; font-size: .72rem; font-weight: 700; letter-spacing: .05em; }
+.proposal-document-title { margin-top: .85rem; padding-bottom: .6rem; border-bottom: 1px solid #dce5ee; }
 .proposal-document h2 { font-size: clamp(1.55rem, 4vw, 2rem); margin: .12rem 0 0; }
 .proposal-document time { color: #435471; font-size: .85rem; white-space: nowrap; }
-.proposal-document-vehicle h3 { font-size: 1.2rem; margin: .2rem 0; }
+.proposal-document-vehicle h3 { font-size: clamp(1.15rem, 3vw, 1.35rem); margin: .2rem 0; }
 .proposal-document p { color: #435471; }
 .proposal-document-photos, .proposal-document-terms, .proposal-document-note { margin-top: 1rem; }
-.proposal-photo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.proposal-photo-grid { display: grid; gap: .5rem; }
+.proposal-photo-grid[data-count="3"] { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); aspect-ratio: 2.5; }
+.proposal-photo-grid[data-count="3"] .vehicle-photo { aspect-ratio: auto; min-height: 0; }
+.proposal-photo-grid[data-count="3"] .vehicle-photo:first-child { grid-row: span 2; }
 .proposal-photo-grid[data-count="1"] { grid-template-columns: minmax(0, 24rem); }
 .proposal-photo-grid[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .proposal-photo-grid .vehicle-photo { aspect-ratio: 4 / 3; }
@@ -166,8 +173,8 @@ dialog p { color: var(--muted); }
 .proposal-photo-caption strong { color: #794500; }
 .proposal-document-terms .summary { margin-top: .45rem; }
 .proposal-document-terms .summary div { padding-block: .36rem; }
-.proposal-document-terms .summary div.highlight { background: #edf3fc; }
-.proposal-document-terms .summary .highlight dt, .proposal-document-terms .summary .highlight dd { color: #163d69; }
+.proposal-document-terms .summary div.highlight { background: #102644; }
+.proposal-document-terms .summary .highlight dt, .proposal-document-terms .summary .highlight dd { color: #fff; }
 .proposal-document-note p { white-space: pre-wrap; margin-top: .3rem; }
 #proposal-print { display: none; }
 #toast { position: fixed; bottom: 1rem; right: 1rem; z-index: 25; max-width: min(26rem,calc(100vw - 2rem)); padding: .8rem 1rem; border-radius: .65rem; background: var(--nav); color: #fff; box-shadow: 0 8px 30px #141b3230; font-size: .9rem; }

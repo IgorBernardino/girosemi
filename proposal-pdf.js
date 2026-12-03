@@ -21,11 +21,20 @@
     }
   }
 
+  async function loadLogo(logo) {
+    const response = await fetch(logo.src, { signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error('Logo indisponível');
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
   async function create(article, name) {
     const PDF = window.jspdf?.jsPDF;
     if (!PDF) throw new Error('Geração de PDF indisponível');
     const images = [...article.querySelectorAll('.proposal-photo-grid img')];
-    const results = await Promise.allSettled(images.map(loadPhoto));
+    const [logo, results] = await Promise.all([
+      loadLogo(article.querySelector('.proposal-document-logo')).catch(() => null),
+      Promise.allSettled(images.map(loadPhoto)),
+    ]);
     const photos = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
     const missing = images.length - photos.length;
     const pdf = new PDF({ format: 'a4', compress: true, putOnlyUsedFonts: true });
@@ -33,13 +42,15 @@
     const margin = 12;
     const right = 198;
     const width = right - margin;
-    const navy = '#163d69';
+    const navy = '#102644';
     const muted = '#435471';
-    let y = 15;
+    const accent = '#24639a';
+    const rule = '#dce5ee';
+    let y = margin;
 
     const text = (selector) => article.querySelector(selector)?.textContent.trim() ?? '';
     function reserve(height) {
-      if (y + height > 285) {
+      if (y + height > 275) {
         pdf.addPage();
         y = 15;
       }
@@ -60,37 +71,62 @@
       }
     }
     function linkedText(label, href) {
-      reserve(5);
-      font(9, true, navy);
+      reserve(6);
+      font(9, true, accent);
       pdf.textWithLink(label, margin, y, { url: href });
-      y += 5;
+      y += 6;
     }
 
-    paragraph(text('.proposal-document-brand'), 9, true, navy);
-    y += 1.5;
+    function photoPanel(photo, x, top, width, height) {
+      pdf.setFillColor('#f2f5f8');
+      pdf.rect(x, top, width, height, 'F');
+      const w = Math.min(width, height * photo.ratio);
+      const h = w / photo.ratio;
+      pdf.addImage(photo.data, 'JPEG', x + (width - w) / 2, top + (height - h) / 2, w, h);
+    }
+
+    pdf.setFillColor('#484641');
+    pdf.roundedRect(margin, y, width, 24, 2.5, 2.5, 'F');
+    if (logo) {
+      pdf.addImage(logo, 'PNG', margin + 6, y + 5, 37, 14);
+    } else {
+      font(15, true, '#ffffff');
+      pdf.text('Grupo Comeri', margin + 6, y + 14);
+    }
+    font(9, true, '#e6eff9');
+    pdf.text(text('.proposal-document-brand'), right - 6, y + 13, { align: 'right' });
+    y += 30;
+
     const titleTop = y;
-    paragraph(text('h2'), 23, true, navy);
+    paragraph(text('h2'), 25, true, navy);
     font(9, false, muted);
-    pdf.text(text('time'), right, titleTop + 4.5, { align: 'right', baseline: 'top' });
+    pdf.text(text('time'), right, titleTop + 5, { align: 'right', baseline: 'top' });
     y += 2;
-    pdf.setDrawColor(navy);
+    pdf.setDrawColor(rule);
     pdf.line(margin, y, right, y);
-    y += 7;
+    y += 5;
     paragraph(text('.proposal-document-vehicle p'), 10);
-    paragraph(text('.proposal-document-vehicle h3'), 14, true, navy);
+    y += 1;
+    paragraph(text('.proposal-document-vehicle h3'), 16, true, navy);
     paragraph(text('.proposal-document-vehicle p:nth-of-type(2)'));
-    y += 3;
+    y += 4;
 
     if (photos.length) {
-      const box = photos.length === 1 ? 100 : (width - (photos.length - 1) * 3) / photos.length;
-      const height = Math.min(56, box * .75);
-      reserve(height + 4);
-      photos.forEach(({ data, ratio }, index) => {
-        const w = Math.min(box, height * ratio);
-        const h = w / ratio;
-        pdf.addImage(data, 'JPEG', margin + index * (box + 3) + (box - w) / 2, y + (height - h) / 2, w, h);
-      });
-      y += height + 4;
+      const gap = 3;
+      const height = photos.length === 3 ? 74 : 60;
+      reserve(height + 8);
+      if (photos.length === 3) {
+        const main = 118;
+        const side = width - main - gap;
+        const small = (height - gap) / 2;
+        photoPanel(photos[0], margin, y, main, height);
+        photoPanel(photos[1], margin + main + gap, y, side, small);
+        photoPanel(photos[2], margin + main + gap, y + small + gap, side, small);
+      } else {
+        const box = photos.length === 1 ? 108 : (width - gap) / 2;
+        photos.forEach((photo, index) => photoPanel(photo, margin + index * (box + gap), y, box, height));
+      }
+      y += height + 5;
       const caption = article.querySelector('.proposal-photo-caption');
       if (caption) {
         const attribution = [...caption.querySelectorAll('a')];
@@ -113,16 +149,16 @@
       reserve(8);
       const highlight = row.classList.contains('highlight');
       if (highlight) {
-        pdf.setFillColor('#edf3fc');
-        pdf.roundedRect(margin, y - 4.6, width, 7, 1.6, 1.6, 'F');
+        pdf.setFillColor(navy);
+        pdf.roundedRect(margin, y - 5, width, 7.5, 1.6, 1.6, 'F');
       } else {
-        pdf.setDrawColor('#dde4ed');
+        pdf.setDrawColor(rule);
         pdf.line(margin, y - 4.4, right, y - 4.4);
       }
-      font(10, highlight, muted);
-      pdf.text(row.querySelector('dt').textContent, margin + 2, y);
-      font(highlight ? 12 : 10, true, navy);
-      pdf.text(row.querySelector('dd').textContent, right - 2, y, { align: 'right' });
+      font(10, highlight, highlight ? '#ffffff' : muted);
+      pdf.text(row.querySelector('dt').textContent, margin + 3, y);
+      font(highlight ? 12 : 10, true, highlight ? '#ffffff' : navy);
+      pdf.text(row.querySelector('dd').textContent, right - 3, y, { align: 'right' });
       y += 7;
     }
     paragraph(text('.proposal-document-small'), 9);
@@ -132,6 +168,16 @@
       reserve(12);
       paragraph('Observações', 12, true, navy);
       paragraph(notes);
+    }
+
+    const pages = pdf.getNumberOfPages();
+    for (let page = 1; page <= pages; page++) {
+      pdf.setPage(page);
+      pdf.setDrawColor(rule);
+      pdf.line(margin, 282, right, 282);
+      font(8, false, muted);
+      pdf.text('Grupo Comeri', margin, 287);
+      pdf.text(page + ' / ' + pages, right, 287, { align: 'right' });
     }
 
     const safeName = name.normalize('NFD').replace(/\p{Diacritic}/gu, '')

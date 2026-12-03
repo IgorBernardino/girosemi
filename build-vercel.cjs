@@ -26,7 +26,7 @@ const stock = process.env.GIRO_ESTOQUE_GZIP;
 const inventory = stock ? readInventory(stock) : null;
 
 mkdirSync(output, { recursive: true });
-for (const file of ['styles.css', 'model.js', 'proposal-pdf.js', 'app.js']) {
+for (const file of ['styles.css', 'model.js', 'proposal-pdf.js', 'app.js', 'logo-grupo-comeri.png']) {
   copyFileSync(path.join(__dirname, file), path.join(output, file));
 }
 copyFileSync(require.resolve('jspdf/dist/jspdf.umd.min.js'), path.join(output, 'jspdf.umd.min.js'));

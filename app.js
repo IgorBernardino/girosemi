@@ -566,8 +566,14 @@
     </details>
     <article class="proposal-document" aria-labelledby="dialog-title">
       <header class="proposal-document-header">
-        <div><p class="proposal-document-brand">COMERI VW · SEMINOVOS</p><h2 id="dialog-title">Proposta comercial</h2></div>
-        <time datetime="${issued}">${G.dateLabel(issued)}</time>
+        <div class="proposal-document-masthead">
+          <img class="proposal-document-logo" src="logo-grupo-comeri.png" alt="Grupo Comeri" width="148" height="56">
+          <p class="proposal-document-brand">COMERI VW · SEMINOVOS</p>
+        </div>
+        <div class="proposal-document-title">
+          <h2 id="dialog-title">Proposta comercial</h2>
+          <time datetime="${issued}">${G.dateLabel(issued)}</time>
+        </div>
       </header>
       <section class="proposal-document-vehicle">
         <p>Preparada para <strong>${h(item.customer)}</strong>${item.phone ? ` · ${h(item.phone)}` : ''}</p>
