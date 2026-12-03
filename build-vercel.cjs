@@ -1,7 +1,7 @@
 
 'use strict';
 
-const { copyFileSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');
+const { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');
 const { gunzipSync } = require('node:zlib');
 const path = require('node:path');
 
@@ -29,6 +29,8 @@ mkdirSync(output, { recursive: true });
 for (const file of ['styles.css', 'model.js', 'app.js']) {
   copyFileSync(path.join(__dirname, file), path.join(output, file));
 }
+
+cpSync(path.join(__dirname, 'illustrative'), path.join(output, 'illustrative'), { recursive: true });
 
 const index = readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 writeFileSync(path.join(output, 'index.html'), index.replace('src="inventory-demo.js"', 'src="inventory.js"'), 'utf8');

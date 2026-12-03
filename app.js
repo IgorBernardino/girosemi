@@ -252,12 +252,20 @@
   function proposalVehiclePreview() {
     const vehicle = comeriStock().find((item) => item.id === draft.vehicleId);
     if (!vehicle) return '<p class="field-note">Selecione uma unidade do estoque para ver o veículo e abrir as fotos.</p>';
-    const photo = safePhotoLink(vehicle.photoUrl);
+    const realPhoto = safePhotoLink(vehicle.photoUrl);
+    const illustration = vehicle.illustration;
+    const illustrativePhoto = !realPhoto && /^illustrative\/[a-z0-9-]+\.jpg$/.test(illustration?.image ?? '');
+    const photo = realPhoto || (illustrativePhoto ? illustration.image : '');
+    const imageSource = illustrativePhoto ? safePhotoLink(illustration.source) : '';
+    const license = illustrativePhoto ? safePhotoLink(illustration.licenseUrl) : '';
     const album = safePhotoLink(vehicle.albumUrl);
     const name = G.vehicleName(vehicle);
+    const description = illustrativePhoto ? `Foto ilustrativa de ${name}` : `Foto de ${name}`;
     return `<div class="stack"><div class="vehicle-photo">
-      ${photo ? `<img src="${h(photo)}" alt="${h(`Foto de ${name}`)}" decoding="async" referrerpolicy="no-referrer"><span hidden>Foto indisponível</span>` : '<span>Foto indisponível</span>'}
+      ${photo ? `<img src="${h(photo)}" alt="${h(description)}" decoding="async" referrerpolicy="no-referrer"><span hidden>Foto indisponível</span>` : '<span>Foto indisponível</span>'}
       </div><div><h3>${h(name)}</h3><p class="field-note">${h([vehicle.store, vehicle.yearRange, vehicle.color, vehicle.plateEnd && `Placa final ${vehicle.plateEnd}`, `${G.formatNumber.format(vehicle.km)} km`].filter(Boolean).join(' · '))}</p></div>
+      ${illustrativePhoto ? `<div><div class="toolbar">${tag('Foto ilustrativa', 'amber')}<span class="field-note">Ano, versão e cor podem variar.</span></div>
+        <p class="field-note">${imageSource ? `<a href="${h(imageSource)}" target="_blank" rel="noopener noreferrer">${h(illustration.author || 'Fonte da foto')}</a>` : h(illustration.author)}${license ? ` · <a href="${h(license)}" target="_blank" rel="noopener noreferrer">${h(illustration.license)}</a>` : ''}</p></div>` : ''}
       ${vehicle.status ? `<p class="notice">Situação no relatório: ${h(vehicle.status)}. Confirme a disponibilidade com a loja.</p>` : ''}
       <div class="toolbar">${album ? link('Mais fotos', album, true, true) : button('Mais fotos', '', { disabled: true })}${button('Editar links das fotos', 'stock-photos', { id: vehicle.id, small: true })}</div>
       ${album ? '' : '<p class="field-note">Álbum ainda não vinculado a esta unidade.</p>'}</div>`;
