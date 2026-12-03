@@ -142,7 +142,42 @@ dialog::backdrop { background: #131b38a8; }
 dialog h2 { margin-bottom: .75rem; }
 dialog p { color: var(--muted); }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .55rem; margin-top: .85rem; }
+#dialog:has(.proposal-document) { width: min(calc(100% - 1rem), 49rem); max-height: 92dvh; padding: 0; }
+.proposal-document-actions { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; padding: .75rem 1rem; background: #f7f8fc; border-bottom: 1px solid var(--line); font-size: .9rem; font-weight: 650; }
+.proposal-document { padding: clamp(1rem, 3vw, 2rem); background: #fff; color: #102644; overflow-wrap: anywhere; }
+.proposal-document-header { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: .4rem 1rem; border-bottom: 2px solid #163d69; padding-bottom: .8rem; margin-bottom: 1rem; }
+.proposal-document .proposal-document-brand { color: #163d69; font-size: .75rem; font-weight: 750; letter-spacing: .08em; }
+.proposal-document h2 { font-size: clamp(1.55rem, 4vw, 2rem); margin: .12rem 0 0; }
+.proposal-document time { color: #435471; font-size: .85rem; white-space: nowrap; }
+.proposal-document-vehicle h3 { font-size: 1.2rem; margin: .2rem 0; }
+.proposal-document p { color: #435471; }
+.proposal-document-photos, .proposal-document-terms, .proposal-document-note { margin-top: 1rem; }
+.proposal-photo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.proposal-photo-grid[data-count="1"] { grid-template-columns: minmax(0, 24rem); }
+.proposal-photo-grid[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.proposal-photo-grid .vehicle-photo { aspect-ratio: 4 / 3; }
+.proposal-photo-grid[data-count="1"] .vehicle-photo { aspect-ratio: 16 / 9; }
+.proposal-album { display: inline-block; margin-top: .35rem; font-weight: 650; }
+.proposal-document .proposal-photo-caption, .proposal-document .proposal-document-small { font-size: .8rem; margin-top: .4rem; }
+.proposal-photo-caption strong { color: #794500; }
+.proposal-document-terms .summary { margin-top: .45rem; }
+.proposal-document-terms .summary div { padding-block: .36rem; }
+.proposal-document-terms .summary div.highlight { background: #edf3fc; }
+.proposal-document-terms .summary .highlight dt, .proposal-document-terms .summary .highlight dd { color: #163d69; }
+.proposal-document-note p { white-space: pre-wrap; margin-top: .3rem; }
+#proposal-print { display: none; }
 #toast { position: fixed; bottom: 1rem; right: 1rem; z-index: 25; max-width: min(26rem,calc(100vw - 2rem)); padding: .8rem 1rem; border-radius: .65rem; background: var(--nav); color: #fff; box-shadow: 0 8px 30px #141b3230; font-size: .9rem; }
+
+@page proposal-sheet { size: A4; margin: 12mm; }
+@media print {
+  html:has(#dialog[open] .proposal-document) { background: #fff; }
+  body:has(#dialog[open] .proposal-document) > :not(#proposal-print) { display: none !important; }
+  body:has(#dialog[open] .proposal-document) > #proposal-print { display: block; }
+  #dialog:has(.proposal-document)::backdrop { display: none; }
+  .proposal-document { page: proposal-sheet; padding: 0; font-size: 10.5pt; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .proposal-document-header, .proposal-document-vehicle, .proposal-document-photos, .proposal-document-terms { break-inside: avoid; }
+  .proposal-document h3 { break-after: avoid; }
+}
 
 @media (max-width: 1150px) {
   .shell { grid-template-columns: 13.5rem minmax(0,1fr); }

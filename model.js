@@ -43,7 +43,7 @@
   }
 
   function emptyProposal() {
-    return { id: '', customer: '', phone: '', vehicle: '', vehicleId: '', kind: 'À vista', price: '', cash: '', trade: '', payoff: '', payment: '', term: '', note: '', nextDate: '', nextTime: '', nextAction: '', done: false, status: 'open' };
+    return { id: '', customer: '', phone: '', vehicle: '', vehicleId: '', kind: 'À vista', price: '', cash: '', trade: '', payoff: '', payment: '', term: '', customerNote: '', note: '', nextDate: '', nextTime: '', nextAction: '', done: false, status: 'open' };
   }
 
   function seed() {

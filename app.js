@@ -8,6 +8,7 @@
   const stockPageSize = 24;
   const app = document.querySelector('#app');
   const dialog = document.querySelector('#dialog');
+  const proposalPrint = document.querySelector('#proposal-print');
   const storageKey = 'giro-seminovos-laboratorio-v1';
   const today = G.dateKey();
   const currentMonth = today.slice(0, 7);
@@ -249,23 +250,32 @@
     } catch { return ''; }
   }
 
+  function vehicleMedia(vehicle) {
+    const realPhoto = safePhotoLink(vehicle.photoUrl);
+    const illustration = vehicle.illustration;
+    const illustrative = !realPhoto && /^illustrative\/[a-z0-9-]+\.jpg$/.test(illustration?.image ?? '');
+    const photo = realPhoto || (illustrative ? illustration.image : '');
+    const album = safePhotoLink(vehicle.albumUrl);
+    return { photo, illustrative, album };
+  }
+
+  function photoCredit(illustration) {
+    const source = safePhotoLink(illustration.source);
+    const license = safePhotoLink(illustration.licenseUrl);
+    return `${source ? `<a href="${h(source)}" target="_blank" rel="noopener noreferrer">${h(illustration.author || 'Fonte da foto')}</a>` : h(illustration.author)}${license ? ` · <a href="${h(license)}" target="_blank" rel="noopener noreferrer">${h(illustration.license)}</a>` : ''}`;
+  }
+
   function proposalVehiclePreview() {
     const vehicle = comeriStock().find((item) => item.id === draft.vehicleId);
     if (!vehicle) return '<p class="field-note">Selecione uma unidade do estoque para ver o veículo e abrir as fotos.</p>';
-    const realPhoto = safePhotoLink(vehicle.photoUrl);
-    const illustration = vehicle.illustration;
-    const illustrativePhoto = !realPhoto && /^illustrative\/[a-z0-9-]+\.jpg$/.test(illustration?.image ?? '');
-    const photo = realPhoto || (illustrativePhoto ? illustration.image : '');
-    const imageSource = illustrativePhoto ? safePhotoLink(illustration.source) : '';
-    const license = illustrativePhoto ? safePhotoLink(illustration.licenseUrl) : '';
-    const album = safePhotoLink(vehicle.albumUrl);
+    const { photo, illustrative: illustrativePhoto, album } = vehicleMedia(vehicle);
     const name = G.vehicleName(vehicle);
     const description = illustrativePhoto ? `Foto ilustrativa de ${name}` : `Foto de ${name}`;
     return `<div class="stack"><div class="vehicle-photo">
       ${photo ? `<img src="${h(photo)}" alt="${h(description)}" decoding="async" referrerpolicy="no-referrer"><span hidden>Foto indisponível</span>` : '<span>Foto indisponível</span>'}
       </div><div><h3>${h(name)}</h3><p class="field-note">${h([vehicle.store, vehicle.yearRange, vehicle.color, vehicle.plateEnd && `Placa final ${vehicle.plateEnd}`, `${G.formatNumber.format(vehicle.km)} km`].filter(Boolean).join(' · '))}</p></div>
       ${illustrativePhoto ? `<div><div class="toolbar">${tag('Foto ilustrativa', 'amber')}<span class="field-note">Ano, versão e cor podem variar.</span></div>
-        <p class="field-note">${imageSource ? `<a href="${h(imageSource)}" target="_blank" rel="noopener noreferrer">${h(illustration.author || 'Fonte da foto')}</a>` : h(illustration.author)}${license ? ` · <a href="${h(license)}" target="_blank" rel="noopener noreferrer">${h(illustration.license)}</a>` : ''}</p></div>` : ''}
+        <p class="field-note">${photoCredit(vehicle.illustration)}</p></div>` : ''}
       ${vehicle.status ? `<p class="notice">Situação no relatório: ${h(vehicle.status)}. Confirme a disponibilidade com a loja.</p>` : ''}
       <div class="toolbar">${album ? link('Mais fotos', album, true, true) : button('Mais fotos', '', { disabled: true })}${button('Editar links das fotos', 'stock-photos', { id: vehicle.id, small: true })}</div>
       ${album ? '' : '<p class="field-note">Álbum ainda não vinculado a esta unidade.</p>'}</div>`;
@@ -289,7 +299,8 @@
             ${select('Tipo de negociação', 'kind', draft.kind, G.kinds)}
           </div>
           <div class="fields" id="financial-fields">${financialFields()}</div>
-          ${textarea('Observações', 'note', draft.note, 'Informações para retomar a negociação')}
+          ${textarea('Observações para o cliente', 'customerNote', draft.customerNote, 'Exemplo: prazo da condição ou instruções para a visita')}
+          ${textarea('Observações internas', 'note', draft.note, 'Informações para retomar a negociação')}
           <h3 class="section-line">Próximo retorno</h3>
           <div class="fields">
             ${field('Data', 'nextDate', draft.nextDate, { type: 'date' })}
@@ -298,6 +309,7 @@
           </div>
           <div class="toolbar">
             <button type="submit" class="button primary" name="intent" value="save">Salvar proposta</button>
+            <button type="submit" class="button" name="intent" value="document">Gerar proposta para cliente</button>
             ${draft.id ? '<button type="submit" class="button" name="intent" value="copy">Salvar como cópia</button>' : ''}
             <button type="submit" class="button" name="intent" value="whatsapp">Salvar e preparar WhatsApp</button>
           </div>
@@ -494,6 +506,94 @@
     dialog.showModal();
   }
 
+  function proposalDocumentPhotos(vehicle, name) {
+    if (!vehicle) return '';
+    const { photo, illustrative, album } = vehicleMedia(vehicle);
+    const original = inventory.vehicles.find((item) => item.id === vehicle.id);
+    const gallery = original && !illustrative && photo && album &&
+      photo === safePhotoLink(original.photoUrl) && album === safePhotoLink(original.albumUrl)
+      ? original.gallery ?? [] : [];
+    const photos = [...new Set([photo, ...gallery.map(safePhotoLink)].filter(Boolean))].slice(0, 3);
+    if (!photos.length && !album) return '';
+    return `<section class="proposal-document-photos">
+      ${photos.length ? `<div class="proposal-photo-grid" data-count="${photos.length}">${photos.map((src, index) => `<div class="vehicle-photo">
+        <img src="${h(src)}" alt="${h(illustrative ? `Foto ilustrativa de ${name}` : `Foto ${index + 1} de ${name}`)}" referrerpolicy="no-referrer">
+        <span hidden>Foto indisponível</span></div>`).join('')}</div>` : ''}
+      ${illustrative ? `<p class="proposal-photo-caption"><strong>Foto ilustrativa</strong> · Ano, versão e cor podem variar. ${photoCredit(vehicle.illustration)}</p>` : ''}
+      ${album ? `<a class="proposal-album" href="${h(album)}" target="_blank" rel="noopener noreferrer">Mais fotos do veículo</a>` : ''}
+    </section>`;
+  }
+
+  function showProposalDocument(item) {
+    const issued = G.dateKey();
+    const vehicle = comeriStock().find((entry) => entry.id === item.vehicleId);
+    const details = vehicle ? [
+      vehicle.store, vehicle.yearRange, vehicle.color, vehicle.transmission,
+      G.clean(vehicle.km) && `${G.formatNumber.format(vehicle.km)} km`,
+      vehicle.plateEnd && `Placa final ${vehicle.plateEnd}`,
+    ].filter(Boolean).join(' · ') : '';
+    const finance = G.hasFinance(item.kind);
+    const values = G.deal(item);
+    const rows = [['Preço negociado', G.brl(item.price)]];
+    if (G.hasTrade(item.kind)) {
+      rows.push(['Avaliação do veículo na troca', G.brl(item.trade)]);
+      if (G.number(item.payoff)) rows.push(['Quitação do veículo da troca', G.brl(item.payoff)]);
+      rows.push(['Crédito líquido da troca', G.brl(values.trade)]);
+    }
+    if (finance) rows.push(['Entrada em dinheiro', G.brl(values.cash)]);
+    rows.push([finance ? 'Saldo a financiar' : 'Saldo a pagar', G.brl(values.balance), true]);
+    if (finance && item.term && G.number(item.payment)) rows.push(['Cotação do banco', `${item.term} parcelas de ${G.brl(item.payment)}`]);
+
+    dialog.innerHTML = `<div class="proposal-document-actions">
+      <span>Prévia para envio</span>
+      <div class="toolbar">${button('Voltar', 'cancel-dialog')}${button('Salvar em PDF', 'print-proposal', { primary: true })}</div>
+    </div>
+    <article class="proposal-document" aria-labelledby="dialog-title">
+      <header class="proposal-document-header">
+        <div><p class="proposal-document-brand">COMERI VW · SEMINOVOS</p><h2 id="dialog-title">Proposta comercial</h2></div>
+        <time datetime="${issued}">${G.dateLabel(issued)}</time>
+      </header>
+      <section class="proposal-document-vehicle">
+        <p>Preparada para <strong>${h(item.customer)}</strong>${item.phone ? ` · ${h(item.phone)}` : ''}</p>
+        <h3>${h(item.vehicle)}</h3>
+        ${details ? `<p>${h(details)}</p>` : ''}
+      </section>
+      ${proposalDocumentPhotos(vehicle, item.vehicle)}
+      <section class="proposal-document-terms">
+        <h3>Condições comerciais</h3>
+        <p>${h(item.kind)}</p>
+        ${summary(rows)}
+        ${finance ? '<p class="proposal-document-small">Financiamento sujeito à análise e aprovação do banco.</p>' : ''}
+      </section>
+      ${item.customerNote ? `<section class="proposal-document-note"><h3>Observações</h3><p>${h(item.customerNote)}</p></section>` : ''}
+    </article>`;
+    const printDocument = dialog.querySelector('.proposal-document').cloneNode(true);
+    printDocument.removeAttribute('aria-labelledby');
+    printDocument.querySelector('#dialog-title').removeAttribute('id');
+    proposalPrint.replaceChildren(printDocument);
+    dialog.showModal();
+  }
+
+  async function printProposalDocument() {
+    const printButton = dialog.querySelector('[data-action="print-proposal"]');
+    const pending = [...proposalPrint.querySelectorAll('img')].filter((photo) => !photo.complete);
+    if (pending.length) {
+      printButton.disabled = true;
+      let timeout;
+      await Promise.race([
+        Promise.allSettled(pending.map((photo) => photo.decode())),
+        new Promise((resolve) => { timeout = setTimeout(resolve, 5000); }),
+      ]);
+      clearTimeout(timeout);
+      printButton.disabled = false;
+    }
+    if (!dialog.open || !dialog.contains(printButton)) return;
+    const title = document.title;
+    document.title = 'Proposta comercial - Comeri Seminovos';
+    window.addEventListener('afterprint', () => { document.title = title; }, { once: true });
+    window.print();
+  }
+
   function saleDialog(id) {
     const proposal = data.proposals.find((item) => item.id === id);
     if (!proposal) return;
@@ -585,6 +685,10 @@
     if (!G.hasFinance(item.kind)) Object.assign(item, { cash: '', payment: '', term: '' });
     if (!item.customer || !item.vehicle) return formError(form, 'Preencha o cliente e o veículo.');
     if (G.hasFinance(item.kind) && Boolean(G.number(item.payment)) !== Boolean(item.term)) return formError(form, 'Preencha a parcela e a quantidade conforme a cotação, ou deixe ambos em branco.');
+    if (intent === 'document') {
+      form.querySelector('#proposal-error').hidden = true;
+      return showProposalDocument(item);
+    }
     if (!previous || copy) {
       Object.assign(item, { id: uuid(), created: today, status: 'open', done: false, closedDate: '', finalValue: '', finalKind: '', finalTrade: '', plate: '', lossReason: '' });
       data.proposals.unshift(item);
@@ -870,6 +974,7 @@
     'sale-dialog': saleDialog, 'loss-dialog': lossDialog, 'stock-dialog': stockDialog, 'rule-dialog': ruleDialog,
     'stock-photos': stockPhotosDialog,
     'cancel-dialog': () => dialog.close(), 'export-rules': downloadRules, compare,
+    'print-proposal': printProposalDocument,
     'generate-message': generateMessage, 'objection-response': generateResponse, 'open-whatsapp': openWhatsapp,
     'copy-message': () => copyValue(wa.message, '#wa-message [name="message"]'),
     'copy-response': () => copyValue(wa.response, '#wa-response [name="response"]'),
@@ -921,8 +1026,8 @@
     } else if (dialog.contains(form)) saveDialog(form);
   });
 
-  app.addEventListener('error', (event) => {
-    const photo = event.target.closest('.vehicle-photo img');
+  document.addEventListener('error', (event) => {
+    const photo = event.target.closest?.('.vehicle-photo img');
     if (!photo) return;
     photo.hidden = true;
     photo.nextElementSibling.hidden = false;
