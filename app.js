@@ -528,22 +528,29 @@
   function showProposalDocument(item, message) {
     const issued = G.dateKey();
     const vehicle = comeriStock().find((entry) => entry.id === item.vehicleId);
-    const details = vehicle ? [
-      vehicle.store, vehicle.yearRange, vehicle.color, vehicle.transmission,
-      G.clean(vehicle.km) && `${G.formatNumber.format(vehicle.km)} km`,
-      vehicle.plateEnd && `Placa final ${vehicle.plateEnd}`,
-    ].filter(Boolean).join(' · ') : '';
+    const details = [
+      ['Marca / modelo', item.vehicle],
+      ['Ano / modelo', vehicle?.yearRange || vehicle?.year],
+      ['Cor', vehicle?.color],
+      ['Quilometragem', G.clean(vehicle?.km) && `${G.formatNumber.format(vehicle.km)} km`],
+      ['Câmbio', vehicle?.transmission],
+      ['Final da placa', vehicle?.plateEnd],
+      ['Loja', vehicle?.store],
+    ].filter(([, value]) => G.clean(value));
     const finance = G.hasFinance(item.kind);
+    const trade = G.hasTrade(item.kind);
     const values = G.deal(item);
     const rows = [['Preço negociado', G.brl(item.price)]];
-    if (G.hasTrade(item.kind)) {
-      rows.push(['Avaliação do veículo na troca', G.brl(item.trade)]);
-      if (G.number(item.payoff)) rows.push(['Quitação do veículo da troca', G.brl(item.payoff)]);
-      rows.push(['Crédito líquido da troca', G.brl(values.trade)]);
-    }
+    if (trade) rows.push(['Crédito líquido da troca', G.brl(values.trade)]);
     if (finance) rows.push(['Entrada em dinheiro', G.brl(values.cash)]);
-    rows.push([finance ? 'Saldo a financiar' : 'Saldo a pagar', G.brl(values.balance), true]);
-    if (finance && item.term && G.number(item.payment)) rows.push(['Cotação do banco', `${item.term} parcelas de ${G.brl(item.payment)}`]);
+    const total = [finance ? 'Saldo a financiar' : trade ? 'Saldo a pagar' : 'Valor à vista', G.brl(values.balance), true];
+    const priceRows = finance || trade ? [...rows, total] : [total];
+    const financeRows = [['Entrada em dinheiro', G.brl(values.cash)]];
+    if (item.term && G.number(item.payment)) financeRows.push(['Cotação do banco', `${item.term} parcelas de ${G.brl(item.payment)}`]);
+    const tradeRows = [['Avaliação do veículo', G.brl(item.trade)]];
+    if (G.number(item.payoff)) tradeRows.push(['Quitação', G.brl(item.payoff)]);
+    tradeRows.push(['Crédito líquido', G.brl(values.trade)]);
+    const photos = proposalDocumentPhotos(vehicle, item.vehicle);
 
     const firstName = item.customer.split(/\s+/)[0];
     const defaultMessage = `Olá, ${firstName}! Segue em anexo a proposta do ${item.vehicle}, com as condições da negociação. Se tiver alguma dúvida, estou à disposição.`;
@@ -568,25 +575,37 @@
       <header class="proposal-document-header">
         <div class="proposal-document-masthead">
           <img class="proposal-document-logo" src="logo-grupo-comeri.png" alt="Grupo Comeri" width="148" height="56">
-          <p class="proposal-document-brand">COMERI VW · SEMINOVOS</p>
         </div>
         <div class="proposal-document-title">
           <h2 id="dialog-title">Proposta comercial</h2>
-          <time datetime="${issued}">${G.dateLabel(issued)}</time>
+          <p class="proposal-document-brand">COMERI VW · SEMINOVOS</p>
+          <p>Emitida em <time datetime="${issued}">${G.dateLabel(issued)}</time></p>
         </div>
       </header>
+      <section class="proposal-document-client">
+        <h3>Dados do cliente</h3>
+        ${summary([['Cliente', item.customer], ...(item.phone ? [['Telefone', item.phone]] : [])])}
+      </section>
       <section class="proposal-document-vehicle">
-        <p>Preparada para <strong>${h(item.customer)}</strong>${item.phone ? ` · ${h(item.phone)}` : ''}</p>
-        <h3>${h(item.vehicle)}</h3>
-        ${details ? `<p>${h(details)}</p>` : ''}
+        <h3>Detalhes do veículo</h3>
+        <div class="proposal-vehicle-layout${photos ? ' with-photos' : ''}">
+          ${photos}
+          <div class="proposal-vehicle-specs">${summary(details)}</div>
+        </div>
       </section>
-      ${proposalDocumentPhotos(vehicle, item.vehicle)}
       <section class="proposal-document-terms">
-        <h3>Condições comerciais</h3>
+        <h3>Valores da proposta</h3>
         <p>${h(item.kind)}</p>
-        ${summary(rows)}
-        ${finance ? '<p class="proposal-document-small">Financiamento sujeito à análise e aprovação do banco.</p>' : ''}
+        ${summary(priceRows)}
       </section>
+      ${finance || trade ? `<section class="proposal-document-payment">
+        <h3>Condições de pagamento</h3>
+        <div class="proposal-payment-grid">
+          ${finance ? `<section><h4>Financiamento</h4>${summary(financeRows)}
+            <p>Financiamento sujeito à análise e aprovação do banco.</p></section>` : ''}
+          ${trade ? `<section><h4>Veículo na troca</h4>${summary(tradeRows)}</section>` : ''}
+        </div>
+      </section>` : ''}
       ${item.customerNote ? `<section class="proposal-document-note"><h3>Observações</h3><p>${h(item.customerNote)}</p></section>` : ''}
     </article>`;
     const printDocument = dialog.querySelector('.proposal-document').cloneNode(true);
