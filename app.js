@@ -2,6 +2,10 @@
   'use strict';
 
   const G = window.Giro;
+  const objectionTypes = Object.keys(G.replies);
+  const replyCount = Object.values(G.replies).reduce((total, options) => total + options.length, 0);
+  const inventory = window.GiroComeriInventory;
+  const stockPageSize = 24;
   const app = document.querySelector('#app');
   const dialog = document.querySelector('#dialog');
   const storageKey = 'giro-seminovos-laboratorio-v1';
@@ -17,7 +21,8 @@
   let draft = G.emptyProposal();
   let assessment = {};
   let proposalFilter = { query: '', status: '' };
-  let stockFilter = { budget: '', transmission: '', type: '' };
+  let stockFilter = { query: '', store: '', budget: '', transmission: '', type: '' };
+  let stockPage = 1;
   let returnFilter = 'pending';
   let resultMonth = currentMonth;
   let wa = { selected: '', message: '', customer: '', response: '', kind: '', lastKind: '', variant: -1, criterion: 'consumo', store: {}, competitor: {} };
@@ -26,9 +31,17 @@
   function load() {
     try {
       const stored = JSON.parse(localStorage.getItem(storageKey));
-      if (stored && Array.isArray(stored.proposals) && Array.isArray(stored.stock) && Array.isArray(stored.exceptions) && stored.rules) return stored;
+      if (stored && Array.isArray(stored.proposals) && Array.isArray(stored.stock) && Array.isArray(stored.exceptions) && stored.rules) {
+        const edits = new Map(stored.stock.map((vehicle) => [vehicle.id, vehicle]));
+        const imported = inventory.vehicles.map((vehicle) => {
+          const edit = edits.get(vehicle.id);
+          return { ...vehicle, photoUrl: edit?.photoUrl ?? vehicle.photoUrl, albumUrl: edit?.albumUrl ?? vehicle.albumUrl };
+        });
+        const manual = stored.stock.filter((vehicle) => !/^stock-\d+$|^vw-report-/.test(vehicle.id));
+        return { ...stored, stock: [...imported, ...manual.map((vehicle) => ({ ...vehicle, store: vehicle.store || inventory.stores[0] }))] };
+      }
     } catch { storageOK = false; }
-    return G.seed();
+    return { ...G.seed(), stock: [...inventory.vehicles] };
   }
 
   function persist(message) {
@@ -221,6 +234,35 @@
     return table(['Cliente e veículo', 'Proposta', 'Situação', 'Ação'], proposalRows(list), 'Nenhuma proposta para estes filtros.');
   }
 
+  function comeriStock() {
+    return data.stock.filter((vehicle) => inventory.stores.includes(vehicle.store));
+  }
+
+  function stockLabel(vehicle) {
+    return [G.vehicleName(vehicle), vehicle.plateEnd && `placa final ${vehicle.plateEnd}`, vehicle.store].filter(Boolean).join(' · ');
+  }
+
+  function safePhotoLink(value) {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
+    } catch { return ''; }
+  }
+
+  function proposalVehiclePreview() {
+    const vehicle = comeriStock().find((item) => item.id === draft.vehicleId);
+    if (!vehicle) return '<p class="field-note">Selecione uma unidade do estoque para ver o veículo e abrir as fotos.</p>';
+    const photo = safePhotoLink(vehicle.photoUrl);
+    const album = safePhotoLink(vehicle.albumUrl);
+    const name = G.vehicleName(vehicle);
+    return `<div class="stack"><div class="vehicle-photo">
+      ${photo ? `<img src="${h(photo)}" alt="${h(`Foto de ${name}`)}" decoding="async" referrerpolicy="no-referrer"><span hidden>Foto indisponível</span>` : '<span>Foto indisponível</span>'}
+      </div><div><h3>${h(name)}</h3><p class="field-note">${h([vehicle.store, vehicle.yearRange, vehicle.color, vehicle.plateEnd && `Placa final ${vehicle.plateEnd}`, `${G.formatNumber.format(vehicle.km)} km`].filter(Boolean).join(' · '))}</p></div>
+      ${vehicle.status ? `<p class="notice">Situação no relatório: ${h(vehicle.status)}. Confirme a disponibilidade com a loja.</p>` : ''}
+      <div class="toolbar">${album ? link('Mais fotos', album, true, true) : button('Mais fotos', '', { disabled: true })}${button('Editar links das fotos', 'stock-photos', { id: vehicle.id, small: true })}</div>
+      ${album ? '' : '<p class="field-note">Álbum ainda não vinculado a esta unidade.</p>'}</div>`;
+  }
+
   function showProposals() {
     const label = draft.id ? 'Editar proposta' : 'Montar proposta';
     const statusActions = draft.id ? `<div class="toolbar section-line">
@@ -235,7 +277,7 @@
             ${field('Cliente', 'customer', draft.customer, { required: true, placeholder: 'Nome do cliente' })}
             ${field('WhatsApp com DDD', 'phone', draft.phone, { type: 'tel', placeholder: 'Opcional' })}
             ${field('Veículo da loja', 'vehicle', draft.vehicle, { required: true, wide: true, attrs: 'list="proposal-stock" autocomplete="off"', placeholder: 'Marca, modelo ou versão' })}
-            <datalist id="proposal-stock">${data.stock.map((item) => `<option value="${h(G.vehicleName(item))}"></option>`).join('')}</datalist>
+            <datalist id="proposal-stock">${comeriStock().map((item) => `<option value="${h(stockLabel(item))}"></option>`).join('')}</datalist>
             ${select('Tipo de negociação', 'kind', draft.kind, G.kinds)}
           </div>
           <div class="fields" id="financial-fields">${financialFields()}</div>
@@ -254,7 +296,8 @@
           <p id="proposal-error" class="notice error" role="alert" hidden></p>
           ${statusActions}
         </form></section>
-        ${card('Resumo da negociação', `<div id="proposal-summary">${proposalSummary()}</div><p class="field-note section-line">Informe a parcela e o prazo exatamente como constam na cotação do banco.</p>`)}
+        <div class="stack">${card('Veículo da proposta', `<div id="proposal-vehicle-preview">${proposalVehiclePreview()}</div>`)}
+        ${card('Resumo da negociação', `<div id="proposal-summary">${proposalSummary()}</div><p class="field-note section-line">Informe a parcela e o prazo exatamente como constam na cotação do banco.</p>`)}</div>
       </div>
       <section class="card"><div class="card-head"><div><h2>Propostas salvas</h2><p>Encontre uma negociação pelo cliente ou pelo veículo.</p></div>
         <div class="toolbar" id="proposal-filters">${field('Buscar', 'query', proposalFilter.query, { type: 'search', placeholder: 'Cliente ou veículo' })}${select('Situação', 'status', proposalFilter.status, Object.entries(G.labels), { first: 'Todas' })}</div></div>
@@ -277,11 +320,12 @@
         </div>`)}
         ${card('Resposta à objeção', `<div class="stack" id="wa-response">
           ${textarea('Mensagem do cliente', 'customer', wa.customer, 'Exemplo: achei que a parcela ficou alta.')}
-          ${select('Tipo de objeção', 'kind', wa.kind, Object.keys(G.replies), { first: 'Detectar pelo texto' })}
+          ${select('Tipo de objeção', 'kind', wa.kind, objectionTypes, { first: 'Detectar pelo texto' })}
           <div class="toolbar">${button('Resposta padrão', 'objection-response', { primary: true })}${link('Ver status da IA', '#melhorias')}</div>
           ${textarea('Resposta sugerida à objeção', 'response', wa.response, 'A sugestão será preenchida aqui.')}
+          <p class="field-note" id="reply-example"${wa.lastKind ? '' : ' hidden'}>${h(replyExample())}</p>
           <div class="toolbar">${button('Copiar resposta', 'copy-response')}${button('Usar na mensagem de WhatsApp', 'use-response')}</div>
-        </div>`, { description: 'As sugestões deste piloto usam modelos editáveis.' })}
+        </div>`, { description: `${replyCount} respostas editáveis em ${objectionTypes.length} categorias. Clique novamente para trocar a sugestão.` })}
       </div>
       ${card('Comparar com o concorrente', `<div class="stack" id="wa-compare">
         <div class="grid equal">${compareGroup('Veículo da loja', 'store-', wa.store)}${compareGroup('Veículo concorrente', 'competitor-', wa.competitor)}</div>
@@ -314,19 +358,27 @@
 
   function stockResults() {
     const budget = G.number(stockFilter.budget);
-    const vehicles = data.stock.filter((item) => (!budget || item.price <= budget) && (!stockFilter.transmission || item.transmission === stockFilter.transmission) && (!stockFilter.type || item.type === stockFilter.type));
-    const filtered = Boolean(budget || stockFilter.transmission || stockFilter.type);
-    const visible = filtered ? vehicles.sort((first, second) => budget ? second.price - first.price : first.price - second.price).slice(0, 3) : vehicles;
+    const query = G.norm(stockFilter.query);
+    const vehicles = comeriStock().filter((item) =>
+      (!stockFilter.store || stockFilter.store === item.store) &&
+      (!query || G.norm(stockLabel(item)).includes(query)) &&
+      (!budget || item.price > 0 && item.price <= budget) &&
+      (!stockFilter.transmission || item.transmission === stockFilter.transmission) &&
+      (!stockFilter.type || item.type === stockFilter.type));
+    const alternatives = !query && Boolean(budget || stockFilter.transmission || stockFilter.type);
+    const pageCount = Math.ceil(vehicles.length / stockPageSize);
+    const visible = alternatives ? vehicles.sort((first, second) => budget ? second.price - first.price : (first.price || Infinity) - (second.price || Infinity)).slice(0, 3) : vehicles.slice((stockPage - 1) * stockPageSize, stockPage * stockPageSize);
     if (!visible.length) return `<div class="card">${empty('Nenhum veículo encontrado. Ajuste os filtros ou cadastre um veículo.')}</div>`;
-    const cards = visible.map((item) => `<section class="card stock-item"><div class="card-head"><div>${tag(item.type)}<h2>${h(G.shortName(item))}</h2><p>${h(item.version)} · ${h(item.year)}</p></div></div><div class="card-body stack">
-      <div><strong class="price">${h(G.brl(item.price))}</strong><p class="field-note">${h(item.transmission)} · ${h(G.formatNumber.format(item.km))} km</p>${budget ? `<p class="field-note">${h(G.brl(budget - item.price))} abaixo do orçamento</p>` : ''}</div>
-      <div class="toolbar">${button('Usar na proposta', 'stock-proposal', { id: item.id, primary: true })}${button('Editar', 'stock-dialog', { id: item.id })}</div></div></section>`);
-    return `${filtered ? `<p class="field-note">${vehicles.length} veículo(s) encontrado(s). Até três opções são exibidas.</p>` : ''}<div class="tri-grid">${cards.join('')}</div>`;
+    const cards = visible.map((item) => `<section class="card stock-item"><div class="card-head"><div>${item.status ? tag(item.status, 'amber') : ''}<h2>${h(G.shortName(item))}</h2><p>${h([item.version, item.yearRange || item.year].filter(Boolean).join(' · '))}</p></div></div><div class="card-body stack">
+      <div><strong class="price">${item.price > 0 ? h(G.brl(item.price)) : 'Sob consulta'}</strong><p class="field-note">${h([item.store, item.color, item.plateEnd && `Placa final ${item.plateEnd}`].filter(Boolean).join(' · '))}</p><p class="field-note">${h([item.transmission, `${G.formatNumber.format(item.km)} km`].filter(Boolean).join(' · '))}</p>${budget ? `<p class="field-note">${h(G.brl(budget - item.price))} abaixo do orçamento</p>` : ''}</div>
+      <div class="toolbar">${button('Usar na proposta', 'stock-proposal', { id: item.id, primary: true, disabled: item.status === 'Bloqueado' })}${button(item.id.startsWith('vw-report-') ? 'Editar fotos' : 'Editar', item.id.startsWith('vw-report-') ? 'stock-photos' : 'stock-dialog', { id: item.id })}</div></div></section>`);
+    const pagination = !alternatives && pageCount > 1 ? `<div class="toolbar">${button('Página anterior', 'stock-page', { id: stockPage - 1, disabled: stockPage <= 1 })}<span class="field-note">Página ${stockPage} de ${pageCount}</span>${button('Próxima página', 'stock-page', { id: stockPage + 1, disabled: stockPage >= pageCount })}</div>` : '';
+    return `<p class="field-note">${vehicles.length} veículo(s) encontrado(s).${alternatives ? ' Até três alternativas são exibidas.' : ''}</p><div class="tri-grid">${cards.join('')}</div>${pagination}`;
   }
 
   function showStock() {
-    return heading('Estoque', 'Encontre alternativas de acordo com o orçamento e as preferências do cliente.', button('+ Cadastrar veículo', 'stock-dialog', { primary: true })) +
-      `<div class="stack">${card('Filtrar alternativas', `<div class="fields four" id="stock-filters">${amount('Orçamento máximo (R$)', 'budget', stockFilter.budget)}${select('Câmbio', 'transmission', stockFilter.transmission, ['Manual', 'Automático'], { first: 'Todos' })}${select('Categoria', 'type', stockFilter.type, ['Hatch', 'SUV', 'Sedã', 'Picape', 'Outro'], { first: 'Todas' })}<div class="toolbar">${button('Limpar filtros', 'clear-stock')}</div></div>`)}
+    return heading('Estoque', "Veículos de demonstração para testar propostas e fotos.", button('+ Cadastrar veículo', 'stock-dialog', { primary: true })) +
+      `<div class="stack">${card('Buscar no estoque', `<div class="fields four" id="stock-filters">${field('Modelo ou final da placa', 'query', stockFilter.query, { type: 'search', placeholder: 'Exemplo: Polo ou 6G32' })}${select('Unidade', 'store', stockFilter.store, inventory.stores, { first: 'Todas' })}${amount('Orçamento máximo (R$)', 'budget', stockFilter.budget)}${select('Câmbio', 'transmission', stockFilter.transmission, ['Manual', 'Automático'], { first: 'Todos' })}${select('Categoria', 'type', stockFilter.type, ['Hatch', 'SUV', 'Sedã', 'Picape', 'Moto', 'Outro'], { first: 'Todas' })}<div class="toolbar">${button('Limpar filtros', 'clear-stock')}</div></div>`)}
       <div class="stack" id="stock-results">${stockResults()}</div></div>`;
   }
 
@@ -365,7 +417,7 @@
     ['Precificação e FIPE', 'Validar com a loja', 'amber', 'Compare o teto de compra, os custos e a margem calculada com avaliações já aprovadas pela Comeri. Use o arquivo do Giro SP ou exemplos reais para confirmar as faixas, exceções e arredondamentos.', 'Depois, conecte uma fonte autorizada de FIPE, com código do veículo, mês e registro da origem.'],
     ['Equipe e dados entre computadores', 'Prioridade para a operação', 'violet', 'Neste piloto, propostas, estoque e resultados ficam no navegador. Para uso comercial, a mesma negociação precisa aparecer para os usuários autorizados em outro dispositivo.', 'Defina perfis de vendedor e gerente, histórico de alterações e acesso aos registros por loja.'],
     ['IA para responder objeções', 'Integração pendente', 'amber', 'Teste os modelos disponíveis na aba WhatsApp. A versão com IA deve interpretar a pergunta e a proposta atual, sugerir uma resposta editável e manter as condições aprovadas.', 'Use as respostas revisadas pelos vendedores para testar a qualidade antes de liberar para a equipe.'],
-    ['Estoque e CRM', 'Integração futura', 'neutral', 'O cadastro de estoque é manual. Na prática, é preciso decidir quem atualiza a disponibilidade e onde ficam os retornos da equipe.', 'Valide as possibilidades de integração com DealerNet e Syonet para evitar digitação duplicada.'],
+    ['Estoque e CRM', 'Integração futura', 'neutral', 'Esta versão pública usa estoque fictício para testar o fluxo comercial.', 'Valide as possibilidades de integração com DealerNet e Syonet para evitar digitação duplicada.'],
     ['Resultados e gestão de margem', 'Evolução gerencial', 'neutral', 'O painel já registra valor vendido, conversão e dados da troca. Para comparar desempenho, falta vincular o vendedor e calcular a margem final a partir dos custos reais.', 'O piloto pode medir tempo de preparo de propostas, conversão e margem por carro.'],
     ['Assinatura para outras lojas', 'Após o piloto interno', 'neutral', 'O produto comercial precisa de cadastro de concessionárias, isolamento dos dados por loja e gestão de planos.', 'Use os resultados do piloto da Comeri para definir a oferta e a cobrança.'],
   ];
@@ -468,9 +520,20 @@
       ${field('Marca', 'brand', vehicle.brand, { required: true })}${field('Modelo', 'model', vehicle.model, { required: true })}
       ${field('Versão', 'version', vehicle.version, { required: true })}${field('Ano-modelo', 'year', vehicle.year, { type: 'number', required: true, attrs: 'min="1900" step="1"' })}
       ${select('Câmbio', 'transmission', vehicle.transmission || 'Manual', ['Manual', 'Automático'])}
-      ${select('Categoria', 'type', vehicle.type || 'Hatch', ['Hatch', 'SUV', 'Sedã', 'Picape', 'Outro'])}
+      ${select('Categoria', 'type', vehicle.type || 'Hatch', ['Hatch', 'SUV', 'Sedã', 'Picape', 'Moto', 'Outro'])}
+      ${select('Unidade', 'store', vehicle.store || inventory.stores[0], inventory.stores)}
       ${field('Quilometragem', 'km', vehicle.km, { type: 'number', required: true, attrs: 'min="0" step="1"' })}
-      ${amount('Preço de anúncio (R$)', 'price', vehicle.price, true, '', 0.01)}</div>`, id);
+      ${amount('Preço de anúncio (R$)', 'price', vehicle.price, true, '', 0.01)}
+      ${field('URL da foto de capa', 'photoUrl', vehicle.photoUrl, { type: 'url', wide: true, placeholder: 'https://…' })}
+      ${field('Link do álbum completo', 'albumUrl', vehicle.albumUrl, { type: 'url', wide: true, placeholder: 'https://…' })}</div>`, id);
+  }
+
+  function stockPhotosDialog(id) {
+    const vehicle = comeriStock().find((item) => item.id === id);
+    if (!vehicle) return;
+    showDialog('Fotos do veículo', 'stock-photos', 'Salvar links', `<p>${h(stockLabel(vehicle))}</p>
+      ${field('URL da foto de capa', 'photoUrl', vehicle.photoUrl, { type: 'url', placeholder: 'https://…' })}
+      ${field('Link do álbum completo', 'albumUrl', vehicle.albumUrl, { type: 'url', placeholder: 'https://…' })}`, id);
   }
 
   function ruleDialog(id) {
@@ -549,6 +612,9 @@
   function saveDialog(form) {
     const fields = formValues(form);
     const { form: action, id } = form.dataset;
+    if ((action === 'stock' || action === 'stock-photos') && ['photoUrl', 'albumUrl'].some((key) => fields[key] && !safePhotoLink(fields[key]))) {
+      return formError(form, 'Use links válidos que comecem com https://.');
+    }
     let message = '';
     if (action === 'sale' || action === 'loss' || action === 'reopen') {
       const proposal = data.proposals.find((item) => item.id === id);
@@ -565,6 +631,11 @@
         message = 'Negociação reaberta.';
       }
       if (draft.id === id) draft = { ...proposal };
+    } else if (action === 'stock-photos') {
+      const vehicle = comeriStock().find((item) => item.id === id);
+      if (!vehicle) return;
+      Object.assign(vehicle, { photoUrl: fields.photoUrl, albumUrl: fields.albumUrl });
+      message = 'Links das fotos salvos neste navegador.';
     } else if (action === 'stock') {
       if (!fields.brand || !fields.model || !fields.version) return formError(form, 'Preencha marca, modelo e versão.');
       const existing = data.stock.find((item) => item.id === id);
@@ -645,7 +716,14 @@
     wa.lastKind = kind;
     wa.response = templates[wa.variant];
     document.querySelector('#wa-response [name="response"]').value = wa.response;
-    notify(`Sugestão de resposta · ${kind}`);
+    const example = document.getElementById('reply-example');
+    example.textContent = replyExample();
+    example.hidden = false;
+    notify(replyExample());
+  }
+
+  function replyExample() {
+    return wa.lastKind ? `${wa.lastKind} · Variação ${wa.variant + 1} de ${G.replies[wa.lastKind].length}` : '';
   }
 
   async function copyValue(value, selector) {
@@ -693,6 +771,33 @@
     if (prefix === 'ev-') refresh('evaluation-summary', evaluationSummary);
   }
 
+  function applyStockVehicle(vehicle) {
+    Object.assign(draft, { vehicle: G.vehicleName(vehicle), vehicleId: vehicle.id, price: vehicle.price ?? '' });
+  }
+
+  function updateProposalVehicle(input) {
+    const vehicle = comeriStock().find((item) => stockLabel(item) === input.value);
+    if (vehicle?.status === 'Bloqueado') {
+      input.value = draft.vehicle;
+      notify('Esta unidade consta como bloqueada no relatório.');
+      return;
+    }
+    if (vehicle) {
+      applyStockVehicle(vehicle);
+      input.value = draft.vehicle;
+      document.querySelector('#proposal-form [name="price"]').value = draft.price;
+    } else if (input.value !== draft.vehicle) {
+      const previous = comeriStock().find((item) => item.id === draft.vehicleId);
+      if (previous && Number(draft.price) === previous.price) {
+        draft.price = '';
+        document.querySelector('#proposal-form [name="price"]').value = '';
+      }
+      Object.assign(draft, { vehicle: input.value, vehicleId: '' });
+    }
+    refresh('proposal-vehicle-preview', proposalVehiclePreview);
+    refresh('proposal-summary', proposalSummary);
+  }
+
   app.addEventListener('input', (event) => {
     const input = event.target;
     if (!input.name || input.name === 'intent') return;
@@ -706,6 +811,7 @@
       }
       refresh('evaluation-summary', evaluationSummary);
     } else if (input.closest('#proposal-form')) {
+      if (name === 'vehicle') return updateProposalVehicle(input);
       draft[name] = value;
       refresh('proposal-summary', proposalSummary);
     } else if (input.closest('#proposal-filters')) {
@@ -713,8 +819,14 @@
       refresh('proposal-list', proposalList);
     } else if (input.closest('#stock-filters')) {
       stockFilter[name] = value;
+      stockPage = 1;
       refresh('stock-results', stockResults);
     } else if (input.closest('#wa-message, #wa-response, #wa-compare')) {
+      if ((name === 'customer' || name === 'kind') && wa[name] !== value) {
+        wa.lastKind = '';
+        wa.variant = -1;
+        document.getElementById('reply-example').hidden = true;
+      }
       wa[name] = value;
     }
   });
@@ -748,6 +860,7 @@
   const actions = {
     'new-proposal': newProposal, 'open-proposal': openProposal, 'sample-fipe': sampleFipe, 'use-evaluation': useEvaluation,
     'sale-dialog': saleDialog, 'loss-dialog': lossDialog, 'stock-dialog': stockDialog, 'rule-dialog': ruleDialog,
+    'stock-photos': stockPhotosDialog,
     'cancel-dialog': () => dialog.close(), 'export-rules': downloadRules, compare,
     'generate-message': generateMessage, 'objection-response': generateResponse, 'open-whatsapp': openWhatsapp,
     'copy-message': () => copyValue(wa.message, '#wa-message [name="message"]'),
@@ -763,13 +876,14 @@
       render();
     },
     'stock-proposal': (id) => {
-      const vehicle = data.stock.find((item) => item.id === id);
-      if (!vehicle) return;
-      draft = { ...draft, vehicle: G.vehicleName(vehicle), price: vehicle.price };
+      const vehicle = comeriStock().find((item) => item.id === id);
+      if (!vehicle || vehicle.status === 'Bloqueado') return;
+      applyStockVehicle(vehicle);
       go('propostas');
-      notify('Veículo e preço preenchidos na proposta.');
+      notify(vehicle.price > 0 ? 'Veículo e preço preenchidos na proposta.' : 'Veículo vinculado. Confirme e informe o preço da venda.');
     },
-    'clear-stock': () => { stockFilter = { budget: '', transmission: '', type: '' }; render(); },
+    'stock-page': (page) => { stockPage = Number(page); refresh('stock-results', stockResults); document.getElementById('stock-filters')?.scrollIntoView(); },
+    'clear-stock': () => { stockFilter = { query: '', store: '', budget: '', transmission: '', type: '' }; stockPage = 1; render(); },
     'use-response': () => {
       if (!G.clean(wa.response)) return notify('Gere ou escreva a resposta primeiro.');
       wa.message = wa.response;
@@ -798,6 +912,13 @@
       render();
     } else if (dialog.contains(form)) saveDialog(form);
   });
+
+  app.addEventListener('error', (event) => {
+    const photo = event.target.closest('.vehicle-photo img');
+    if (!photo) return;
+    photo.hidden = true;
+    photo.nextElementSibling.hidden = false;
+  }, true);
 
   render();
 })();
