@@ -377,7 +377,7 @@
   }
 
   function showStock() {
-    return heading('Estoque', "Veículos de demonstração para testar propostas e fotos.", button('+ Cadastrar veículo', 'stock-dialog', { primary: true })) +
+    return heading('Estoque', inventory.date ? `COMERI VW · Relatório de ${G.dateLabel(inventory.date)}` : "Veículos de demonstração para testar propostas e fotos.", button('+ Cadastrar veículo', 'stock-dialog', { primary: true })) +
       `<div class="stack">${card('Buscar no estoque', `<div class="fields four" id="stock-filters">${field('Modelo ou final da placa', 'query', stockFilter.query, { type: 'search', placeholder: 'Exemplo: Polo ou 6G32' })}${select('Unidade', 'store', stockFilter.store, inventory.stores, { first: 'Todas' })}${amount('Orçamento máximo (R$)', 'budget', stockFilter.budget)}${select('Câmbio', 'transmission', stockFilter.transmission, ['Manual', 'Automático'], { first: 'Todos' })}${select('Categoria', 'type', stockFilter.type, ['Hatch', 'SUV', 'Sedã', 'Picape', 'Moto', 'Outro'], { first: 'Todas' })}<div class="toolbar">${button('Limpar filtros', 'clear-stock')}</div></div>`)}
       <div class="stack" id="stock-results">${stockResults()}</div></div>`;
   }
@@ -417,7 +417,7 @@
     ['Precificação e FIPE', 'Validar com a loja', 'amber', 'Compare o teto de compra, os custos e a margem calculada com avaliações já aprovadas pela Comeri. Use o arquivo do Giro SP ou exemplos reais para confirmar as faixas, exceções e arredondamentos.', 'Depois, conecte uma fonte autorizada de FIPE, com código do veículo, mês e registro da origem.'],
     ['Equipe e dados entre computadores', 'Prioridade para a operação', 'violet', 'Neste piloto, propostas, estoque e resultados ficam no navegador. Para uso comercial, a mesma negociação precisa aparecer para os usuários autorizados em outro dispositivo.', 'Defina perfis de vendedor e gerente, histórico de alterações e acesso aos registros por loja.'],
     ['IA para responder objeções', 'Integração pendente', 'amber', 'Teste os modelos disponíveis na aba WhatsApp. A versão com IA deve interpretar a pergunta e a proposta atual, sugerir uma resposta editável e manter as condições aprovadas.', 'Use as respostas revisadas pelos vendedores para testar a qualidade antes de liberar para a equipe.'],
-    ['Estoque e CRM', 'Integração futura', 'neutral', 'Esta versão pública usa estoque fictício para testar o fluxo comercial.', 'Valide as possibilidades de integração com DealerNet e Syonet para evitar digitação duplicada.'],
+    ['Estoque e CRM', 'Integração futura', 'neutral', inventory.date ? 'O estoque foi carregado de um relatório da COMERI VW. Confirme a disponibilidade com a loja.' : 'Esta versão usa estoque fictício para testar o fluxo comercial.', 'Valide as possibilidades de integração com DealerNet e Syonet para evitar digitação duplicada.'],
     ['Resultados e gestão de margem', 'Evolução gerencial', 'neutral', 'O painel já registra valor vendido, conversão e dados da troca. Para comparar desempenho, falta vincular o vendedor e calcular a margem final a partir dos custos reais.', 'O piloto pode medir tempo de preparo de propostas, conversão e margem por carro.'],
     ['Assinatura para outras lojas', 'Após o piloto interno', 'neutral', 'O produto comercial precisa de cadastro de concessionárias, isolamento dos dados por loja e gestão de planos.', 'Use os resultados do piloto da Comeri para definir a oferta e a cobrança.'],
   ];
