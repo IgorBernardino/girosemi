@@ -1,0 +1,803 @@
+(function () {
+  'use strict';
+
+  const G = window.Giro;
+  const app = document.querySelector('#app');
+  const dialog = document.querySelector('#dialog');
+  const storageKey = 'giro-seminovos-laboratorio-v1';
+  const today = G.dateKey();
+  const currentMonth = today.slice(0, 7);
+  const routes = {
+    inicio: ['Visão geral', '▦'], avaliacao: ['Avaliação da troca', '◇'], propostas: ['Propostas', '▤'],
+    whatsapp: ['WhatsApp', '◌'], retornos: ['Retornos', '◷'], estoque: ['Estoque', '▱'],
+    resultados: ['Resultados mensais', '▥'], regras: ['Regras da loja', '⚙'], melhorias: ['O que falta', '✧'],
+  };
+  let storageOK = true;
+  let data = load();
+  let draft = G.emptyProposal();
+  let assessment = {};
+  let proposalFilter = { query: '', status: '' };
+  let stockFilter = { budget: '', transmission: '', type: '' };
+  let returnFilter = 'pending';
+  let resultMonth = currentMonth;
+  let wa = { selected: '', message: '', customer: '', response: '', kind: '', lastKind: '', variant: -1, criterion: 'consumo', store: {}, competitor: {} };
+  let timer;
+
+  function load() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(storageKey));
+      if (stored && Array.isArray(stored.proposals) && Array.isArray(stored.stock) && Array.isArray(stored.exceptions) && stored.rules) return stored;
+    } catch { storageOK = false; }
+    return G.seed();
+  }
+
+  function persist(message) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(data));
+      storageOK = true;
+      notify(message);
+    } catch {
+      storageOK = false;
+      notify('Alteração disponível nesta sessão. O navegador bloqueou o salvamento.');
+    }
+  }
+
+  function notify(message) {
+    const toast = document.querySelector('#toast');
+    clearTimeout(timer);
+    toast.textContent = message;
+    toast.hidden = false;
+    timer = setTimeout(() => { toast.hidden = true; }, 4300);
+  }
+
+  function h(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (symbol) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[symbol]);
+  }
+
+  const icon = (value) => `<span class="icon" aria-hidden="true">${h(value)}</span>`;
+  const tag = (text, color = 'neutral') => `<span class="tag ${color}">${h(text)}</span>`;
+  const statusTag = (status) => tag(G.labels[status], { open: 'violet', won: 'green', lost: 'red' }[status]);
+  const empty = (message) => `<p class="empty">${h(message)}</p>`;
+  const initials = (name) => G.clean(name).split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
+  const uuid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  function button(label, action, options = {}) {
+    const { primary = false, small = false, id = '', title = '', disabled = false } = options;
+    return `<button type="button" class="button${primary ? ' primary' : ''}${small ? ' small' : ''}" data-action="${h(action)}" data-id="${h(id)}"${title ? ` title="${h(title)}"` : ''}${disabled ? ' disabled' : ''}>${h(label)}</button>`;
+  }
+
+  function link(label, url, primary = false, external = false) {
+    return `<a class="button${primary ? ' primary' : ''}" href="${h(url)}"${external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${h(label)}</a>`;
+  }
+
+  function field(label, name, value = '', options = {}) {
+    const { type = 'text', required = false, placeholder = '', attrs = '', wide = false } = options;
+    const className = `field${wide ? ' wide' : ''}`;
+    return `<label class="${className}"><span>${h(label)}</span><input name="${h(name)}" type="${type}" value="${h(value)}"${required ? ' required' : ''}${placeholder ? ` placeholder="${h(placeholder)}"` : ''}${attrs ? ' ' + attrs : ''}></label>`;
+  }
+
+  function amount(label, name, value, required = false, attrs = '', min = 0) {
+    return field(label, name, value, { type: 'number', required, attrs: `min="${min}" step="0.01" inputmode="decimal" ${attrs}`.trim() });
+  }
+
+  function select(label, name, current, options, settings = {}) {
+    const { first, required = false, attrs = '' } = settings;
+    const choices = first === undefined ? options : [['', first], ...options];
+    return `<label class="field"><span>${h(label)}</span><select name="${h(name)}" aria-label="${h(label)}"${required ? ' required' : ''}${attrs ? ' ' + attrs : ''}>
+      ${choices.map((choice) => {
+        const [value, text] = Array.isArray(choice) ? choice : [choice, choice];
+        return `<option value="${h(value)}"${String(value) === String(current ?? '') ? ' selected' : ''}>${h(text)}</option>`;
+      }).join('')}</select></label>`;
+  }
+
+  function textarea(label, name, value = '', placeholder = '', attrs = '') {
+    return `<label class="field"><span>${h(label)}</span><textarea name="${h(name)}" aria-label="${h(label)}" placeholder="${h(placeholder)}" ${attrs}>${h(value)}</textarea></label>`;
+  }
+
+  function card(title, body, { description = '', action = '', flush = false, accent = false } = {}) {
+    return `<section class="card${accent ? ' accent' : ''}"><div class="card-head"><div><h2>${h(title)}</h2>${description ? `<p>${h(description)}</p>` : ''}</div>${action}</div>${flush ? body : `<div class="card-body">${body}</div>`}</section>`;
+  }
+
+  function heading(title, description, actions = '') {
+    return `<div class="page-heading"><div><h1>${h(title)}</h1><p>${h(description)}</p></div>${actions ? `<div class="toolbar">${actions}</div>` : ''}</div>`;
+  }
+
+  function stat(symbol, title, value, note) {
+    return `<section class="stat"><span class="stat-icon">${icon(symbol)}</span><h2>${h(title)}</h2><strong>${h(value)}</strong><p>${h(note)}</p></section>`;
+  }
+
+  function summary(rows) {
+    return `<dl class="summary">${rows.map(([label, value, highlight]) => `<div${highlight ? ' class="highlight"' : ''}><dt>${h(label)}</dt><dd>${h(value)}</dd></div>`).join('')}</dl>`;
+  }
+
+  function table(columns, rows, noRows) {
+    if (!rows.length) return empty(noRows);
+    return `<div class="table-wrap" tabindex="0" role="region" aria-label="Tabela com rolagem horizontal"><table><thead><tr>${columns.map((item) => `<th scope="col">${h(item)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((item) => `<td>${item}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function monthLabel(month) {
+    if (!month) return '';
+    return new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
+  }
+
+  function sortedProposals() {
+    return [...data.proposals].sort((first, second) => (second.updated ?? '').localeCompare(first.updated ?? ''));
+  }
+
+  function pendingReturns() {
+    return data.proposals.filter((item) => item.status === 'open' && item.nextDate && !item.done)
+      .sort((first, second) => `${first.nextDate} ${first.nextTime}`.localeCompare(`${second.nextDate} ${second.nextTime}`));
+  }
+
+  function proposalRows(list) {
+    return list.map((item) => [
+      `<div class="person"><span class="avatar" aria-hidden="true">${h(initials(item.customer))}</span><div><strong>${h(item.customer)}</strong><small>${h(item.vehicle)}</small></div></div>`,
+      `${h(G.brl(item.price))}<small>${h(item.kind)}</small>`,
+      statusTag(item.status),
+      button('Abrir', 'open-proposal', { id: item.id, small: true }),
+    ]);
+  }
+
+  function showHome() {
+    const active = data.proposals.filter((item) => item.status === 'open').length;
+    const allReturns = pendingReturns();
+    const monthly = G.monthly(data.proposals, currentMonth);
+    return heading('Visão geral', `Acompanhe as negociações de ${monthLabel(currentMonth)}.`, button('+ Nova proposta', 'new-proposal', { primary: true })) +
+      `<div class="stat-grid">
+        ${stat('▤', 'Propostas abertas', active, 'Em negociação')}
+        ${stat('◷', 'Retornos pendentes', allReturns.length, `${allReturns.filter((item) => item.nextDate < today).length} em atraso`)}
+        ${stat('✓', 'Vendas no mês', monthly.won.length, `${monthly.rate}% de conversão`)}
+        ${stat('$', 'Total vendido no mês', G.brl(monthly.revenue), 'Vendas concluídas')}
+      </div><div class="grid"><div class="stack">
+        ${card('Negociações recentes', table(['Cliente e veículo', 'Proposta', 'Situação', 'Ação'], proposalRows(sortedProposals().slice(0, 5)), 'Crie uma proposta para começar.'), { action: '<a class="text-button" href="#propostas">Ver propostas</a>', flush: true })}
+        ${card('Comece pela avaliação', `<div class="toolbar">${link('Avaliar uma troca', '#avaliacao', true)}${link('Registrar negociação', '#propostas')}</div>`, { description: 'Calcule um teto de compra e leve a avaliação para uma proposta.' })}
+      </div><div class="stack">
+        ${card('Próximos retornos', allReturns.length ? `<div class="list">${allReturns.slice(0, 3).map(returnItem).join('')}</div>` : '<p class="field-note">Nenhum retorno pendente.</p>', { action: '<a class="text-button" href="#retornos">Ver agenda</a>' })}
+        ${card('O que falta para usar na loja', `<p>Entenda o que este piloto já permite testar e o que ainda depende de dados ou integrações.</p><div class="toolbar">${link('Ver melhorias e pendências', '#melhorias')}</div>`, { accent: true })}
+      </div></div>`;
+  }
+
+  function catalogFields(prefix, value) {
+    const keys = [['brand', 'Marca'], ['model', 'Modelo'], ['version', 'Versão'], ['year', 'Ano-modelo']];
+    return keys.map(([key, label], index) => {
+      const pendingKeys = keys.slice(0, index);
+      const options = [...new Set(G.catalog.filter((car) => pendingKeys.every(([previous]) => !G.clean(value[previous]) || G.norm(car[previous]) === G.norm(value[previous]))).map((car) => car[key]))];
+      const name = prefix + key;
+      return field(label, name, value[key], { attrs: `list="${name}-options" data-catalog="${prefix}" data-part="${key}" autocomplete="off"`, placeholder: label }) +
+        `<datalist id="${name}-options">${options.map((option) => `<option value="${h(option)}"></option>`).join('')}</datalist>`;
+    }).join('');
+  }
+
+  function evaluationSummary() {
+    if (!G.number(assessment.fipe)) return '<p class="notice">Informe um valor de referência para calcular a avaliação.</p>';
+    const result = G.evaluate(assessment, data.rules, data.exceptions);
+    return `<p class="field-note">${h(result.rule.name)}</p>` + summary([
+      ['Preço sugerido de anúncio', G.brl(result.listing)], ['Ajuste por quilometragem', G.brl(result.deduction)],
+      ['Gastos estimados', G.brl(result.expenses)], ['Margem-alvo', G.brl(result.margin)],
+      ['Teto de compra na troca', G.brl(result.ceiling), true],
+    ]);
+  }
+
+  function showEvaluation() {
+    return heading('Avaliação da troca', 'Calcule o teto de compra, o preço de anúncio e a margem estimada.', link('Regras da loja', '#regras')) +
+      `<div class="grid"><section class="card"><div class="card-head"><div><h2>Veículo recebido</h2><p>Escolha no catálogo de exemplo ou digite os dados do veículo.</p></div></div>
+        <form id="evaluation-form" class="card-body stack">
+          <div class="fields four" id="evaluation-catalog">${catalogFields('ev-', assessment)}</div>
+          <div class="fields">
+            ${field('Quilometragem', 'km', assessment.km, { type: 'number', attrs: 'min="0" step="1" inputmode="numeric"' })}
+            ${amount('Valor de referência (R$)', 'fipe', assessment.fipe, true, 'id="fipe-value"')}
+            ${field('Mês de referência', 'fipeMonth', assessment.fipeMonth ?? currentMonth, { type: 'month' })}
+            ${field('Fonte do valor', 'fipeSource', assessment.fipeSource, { placeholder: 'Exemplo: consulta FIPE' })}
+          </div>
+          <div class="toolbar">${button('Usar valor de exemplo', 'sample-fipe')}${link('Consultar FIPE oficial', 'https://veiculos.fipe.org.br/', false, true)}</div>
+          <p class="notice">Consulta manual neste piloto. Valores do catálogo são simulados.</p>
+          <h3 class="section-line">Gastos do veículo</h3>
+          <div class="fields">${amount('Reparos (R$)', 'repair', assessment.repair)}${amount('Documentação (R$)', 'docs', assessment.docs)}${amount('Gastos adicionais (R$)', 'extra', assessment.extra)}</div>
+        </form>
+      </section>
+      ${card('Resumo da avaliação', `<div class="stack" id="evaluation-summary">${evaluationSummary()}</div><div class="toolbar section-line">${button('Usar em uma proposta', 'use-evaluation', { primary: true })}</div>`, { description: 'Estimativa baseada nas regras configuradas no piloto.' })}</div>`;
+  }
+
+  function proposalSummary() {
+    const values = G.deal(draft);
+    const rows = [['Preço negociado', G.brl(draft.price)]];
+    if (G.hasTrade(draft.kind)) rows.push(['Crédito líquido da troca', G.brl(values.trade)]);
+    if (G.hasFinance(draft.kind)) rows.push(['Entrada em dinheiro', G.brl(values.cash)]);
+    rows.push([G.hasFinance(draft.kind) ? 'Saldo a financiar' : 'Saldo a pagar', G.brl(values.balance), true]);
+    if (G.hasFinance(draft.kind) && G.number(draft.payment) && draft.term) rows.push(['Cotação do banco', `${draft.term}x de ${G.brl(draft.payment)}`]);
+    return summary(rows);
+  }
+
+  function financialFields() {
+    const fields = [amount('Preço negociado (R$)', 'price', draft.price, true, '', 0.01)];
+    if (G.hasTrade(draft.kind)) fields.push(amount('Avaliação da troca (R$)', 'trade', draft.trade, true), amount('Quitação do veículo (R$)', 'payoff', draft.payoff));
+    if (G.hasFinance(draft.kind)) fields.push(amount('Entrada em dinheiro (R$)', 'cash', draft.cash), amount('Parcela informada pelo banco (R$)', 'payment', draft.payment), select('Número de parcelas', 'term', draft.term, G.terms.map((term) => [term, `${term}x`]), { first: 'Selecione' }));
+    return fields.join('');
+  }
+
+  function proposalList() {
+    const query = G.norm(proposalFilter.query);
+    const list = sortedProposals().filter((item) => (!proposalFilter.status || item.status === proposalFilter.status) && G.norm(`${item.customer} ${item.vehicle}`).includes(query));
+    return table(['Cliente e veículo', 'Proposta', 'Situação', 'Ação'], proposalRows(list), 'Nenhuma proposta para estes filtros.');
+  }
+
+  function showProposals() {
+    const label = draft.id ? 'Editar proposta' : 'Montar proposta';
+    const statusActions = draft.id ? `<div class="toolbar section-line">
+      ${draft.status === 'open' ? button('Marcar venda realizada', 'sale-dialog', { id: draft.id }) + button('Marcar não realizada', 'loss-dialog', { id: draft.id }) : button('Voltar para em aberto', 'reopen-proposal', { id: draft.id })}
+      ${draft.status === 'won' ? button('Editar dados da venda', 'sale-dialog', { id: draft.id }) : ''}
+    </div>` : '';
+    return heading('Propostas', 'Monte a negociação, salve por cliente e organize o próximo contato.', button('+ Nova proposta', 'new-proposal', { primary: true })) +
+      `<div class="stack"><div class="grid"><section class="card">
+        <div class="card-head"><div><h2>${label}</h2><p>Registre os valores acordados na negociação.</p></div>${draft.id ? statusTag(draft.status) : ''}</div>
+        <form id="proposal-form" class="card-body stack">
+          <div class="fields">
+            ${field('Cliente', 'customer', draft.customer, { required: true, placeholder: 'Nome do cliente' })}
+            ${field('WhatsApp com DDD', 'phone', draft.phone, { type: 'tel', placeholder: 'Opcional' })}
+            ${field('Veículo da loja', 'vehicle', draft.vehicle, { required: true, wide: true, attrs: 'list="proposal-stock" autocomplete="off"', placeholder: 'Marca, modelo ou versão' })}
+            <datalist id="proposal-stock">${data.stock.map((item) => `<option value="${h(G.vehicleName(item))}"></option>`).join('')}</datalist>
+            ${select('Tipo de negociação', 'kind', draft.kind, G.kinds)}
+          </div>
+          <div class="fields" id="financial-fields">${financialFields()}</div>
+          ${textarea('Observações', 'note', draft.note, 'Informações para retomar a negociação')}
+          <h3 class="section-line">Próximo retorno</h3>
+          <div class="fields">
+            ${field('Data', 'nextDate', draft.nextDate, { type: 'date' })}
+            ${field('Horário', 'nextTime', draft.nextTime, { type: 'time' })}
+            ${field('Próximo passo', 'nextAction', draft.nextAction, { wide: true, placeholder: 'Exemplo: confirmar visita' })}
+          </div>
+          <div class="toolbar">
+            <button type="submit" class="button primary" name="intent" value="save">Salvar proposta</button>
+            ${draft.id ? '<button type="submit" class="button" name="intent" value="copy">Salvar como cópia</button>' : ''}
+            <button type="submit" class="button" name="intent" value="whatsapp">Salvar e preparar WhatsApp</button>
+          </div>
+          <p id="proposal-error" class="notice error" role="alert" hidden></p>
+          ${statusActions}
+        </form></section>
+        ${card('Resumo da negociação', `<div id="proposal-summary">${proposalSummary()}</div><p class="field-note section-line">Informe a parcela e o prazo exatamente como constam na cotação do banco.</p>`)}
+      </div>
+      <section class="card"><div class="card-head"><div><h2>Propostas salvas</h2><p>Encontre uma negociação pelo cliente ou pelo veículo.</p></div>
+        <div class="toolbar" id="proposal-filters">${field('Buscar', 'query', proposalFilter.query, { type: 'search', placeholder: 'Cliente ou veículo' })}${select('Situação', 'status', proposalFilter.status, Object.entries(G.labels), { first: 'Todas' })}</div></div>
+        <div id="proposal-list">${proposalList()}</div></section></div>`;
+  }
+
+  function compareGroup(title, prefix, store) {
+    return `<div class="stack"><h3>${h(title)}</h3><div class="fields" id="${prefix}catalog">${catalogFields(prefix, store)}</div></div>`;
+  }
+
+  function showWhatsapp() {
+    const proposals = sortedProposals().map((item) => [item.id, `${item.customer} · ${item.vehicle}`]);
+    return heading('WhatsApp', 'Prepare a proposta e revise a resposta antes de falar com o cliente.') +
+      `<div class="stack"><div class="grid equal">
+        ${card('Mensagem da proposta', `<div class="stack" id="wa-message">
+          ${select('Proposta salva', 'selected', wa.selected, proposals, { first: 'Escolha uma proposta' })}
+          <div class="toolbar">${button('Gerar mensagem', 'generate-message', { primary: true })}</div>
+          ${textarea('Mensagem editável', 'message', wa.message, 'A proposta será preenchida aqui.')}
+          <div class="toolbar">${button('Copiar mensagem', 'copy-message')}${button('Abrir no WhatsApp', 'open-whatsapp')}</div>
+        </div>`)}
+        ${card('Resposta à objeção', `<div class="stack" id="wa-response">
+          ${textarea('Mensagem do cliente', 'customer', wa.customer, 'Exemplo: achei que a parcela ficou alta.')}
+          ${select('Tipo de objeção', 'kind', wa.kind, Object.keys(G.replies), { first: 'Detectar pelo texto' })}
+          <div class="toolbar">${button('Resposta padrão', 'objection-response', { primary: true })}${link('Ver status da IA', '#melhorias')}</div>
+          ${textarea('Resposta sugerida à objeção', 'response', wa.response, 'A sugestão será preenchida aqui.')}
+          <div class="toolbar">${button('Copiar resposta', 'copy-response')}${button('Usar na mensagem de WhatsApp', 'use-response')}</div>
+        </div>`, { description: 'As sugestões deste piloto usam modelos editáveis.' })}
+      </div>
+      ${card('Comparar com o concorrente', `<div class="stack" id="wa-compare">
+        <div class="grid equal">${compareGroup('Veículo da loja', 'store-', wa.store)}${compareGroup('Veículo concorrente', 'competitor-', wa.competitor)}</div>
+        <div class="toolbar section-line">${select('Critério', 'criterion', wa.criterion, [['consumo', 'Consumo'], ['segurança', 'Segurança'], ['espaço', 'Espaço'], ['equipamentos', 'Equipamentos'], ['desempenho', 'Desempenho']])}${button('Buscar comparativo no Google', 'compare', { primary: true })}</div>
+        <p class="field-note">Confirme o ano, a versão e a fonte antes de citar qualquer vantagem na negociação.</p>
+      </div>`, { description: 'Pesquise os dois veículos com o critério que importa ao cliente.' })}</div>`;
+  }
+
+  function returnItem(item) {
+    let status = ['Hoje', 'violet'];
+    if (item.done) status = ['Concluído', 'green'];
+    else if (item.nextDate < today) status = ['Atrasado', 'red'];
+    else if (item.nextDate > today) status = ['Agendado', 'neutral'];
+    return `<div class="list-item"><div><strong>${h(item.customer)}</strong><p>${h(item.nextAction || item.vehicle)}</p><p>${h(G.dateLabel(item.nextDate))}${item.nextTime ? ' · ' + h(item.nextTime) : ''}</p></div><div class="toolbar">${tag(...status)}${button('Abrir', 'open-proposal', { id: item.id, small: true })}</div></div>`;
+  }
+
+  function showReturns() {
+    const pending = pendingReturns();
+    const all = [...pending, ...data.proposals.filter((item) => item.status === 'open' && item.nextDate && item.done)];
+    const filters = { pending: (item) => !item.done, late: (item) => !item.done && item.nextDate < today, today: (item) => !item.done && item.nextDate === today, future: (item) => !item.done && item.nextDate > today, done: (item) => item.done };
+    const rows = all.filter(filters[returnFilter]).map((item) => [
+      `<strong>${h(item.customer)}</strong><small>${h(item.vehicle)}</small>`, h(item.nextAction || 'Retomar negociação'),
+      `${h(G.dateLabel(item.nextDate))}${item.nextTime ? ` às ${h(item.nextTime)}` : ''}`,
+      `<div class="toolbar">${button('Abrir proposta', 'open-proposal', { id: item.id, small: true })}${button(item.done ? 'Reabrir retorno' : 'Concluir retorno', 'toggle-return', { id: item.id, small: true })}</div>`,
+    ]);
+    return heading('Retornos', 'Veja com quem falar e qual é o próximo passo da negociação.') +
+      `<div class="stat-grid">${stat('◷', 'Pendentes', pending.length, 'Propostas abertas')}${stat('!', 'Em atraso', pending.filter(filters.late).length, 'Datas anteriores')}${stat('·', 'Hoje', pending.filter(filters.today).length, G.dateLabel(today))}${stat('□', 'Futuros', pending.filter(filters.future).length, 'Próximos dias')}</div>` +
+      card('Agenda de retornos', table(['Cliente', 'Próximo passo', 'Data e hora', 'Ações'], rows, 'Nenhum retorno nesta visão.'), { flush: true, action: select('Período e situação', 'returnFilter', returnFilter, [['pending', 'Todos os pendentes'], ['late', 'Em atraso'], ['today', 'Hoje'], ['future', 'Futuros'], ['done', 'Concluídos']]) });
+  }
+
+  function stockResults() {
+    const budget = G.number(stockFilter.budget);
+    const vehicles = data.stock.filter((item) => (!budget || item.price <= budget) && (!stockFilter.transmission || item.transmission === stockFilter.transmission) && (!stockFilter.type || item.type === stockFilter.type));
+    const filtered = Boolean(budget || stockFilter.transmission || stockFilter.type);
+    const visible = filtered ? vehicles.sort((first, second) => budget ? second.price - first.price : first.price - second.price).slice(0, 3) : vehicles;
+    if (!visible.length) return `<div class="card">${empty('Nenhum veículo encontrado. Ajuste os filtros ou cadastre um veículo.')}</div>`;
+    const cards = visible.map((item) => `<section class="card stock-item"><div class="card-head"><div>${tag(item.type)}<h2>${h(G.shortName(item))}</h2><p>${h(item.version)} · ${h(item.year)}</p></div></div><div class="card-body stack">
+      <div><strong class="price">${h(G.brl(item.price))}</strong><p class="field-note">${h(item.transmission)} · ${h(G.formatNumber.format(item.km))} km</p>${budget ? `<p class="field-note">${h(G.brl(budget - item.price))} abaixo do orçamento</p>` : ''}</div>
+      <div class="toolbar">${button('Usar na proposta', 'stock-proposal', { id: item.id, primary: true })}${button('Editar', 'stock-dialog', { id: item.id })}</div></div></section>`);
+    return `${filtered ? `<p class="field-note">${vehicles.length} veículo(s) encontrado(s). Até três opções são exibidas.</p>` : ''}<div class="tri-grid">${cards.join('')}</div>`;
+  }
+
+  function showStock() {
+    return heading('Estoque', 'Encontre alternativas de acordo com o orçamento e as preferências do cliente.', button('+ Cadastrar veículo', 'stock-dialog', { primary: true })) +
+      `<div class="stack">${card('Filtrar alternativas', `<div class="fields four" id="stock-filters">${amount('Orçamento máximo (R$)', 'budget', stockFilter.budget)}${select('Câmbio', 'transmission', stockFilter.transmission, ['Manual', 'Automático'], { first: 'Todos' })}${select('Categoria', 'type', stockFilter.type, ['Hatch', 'SUV', 'Sedã', 'Picape', 'Outro'], { first: 'Todas' })}<div class="toolbar">${button('Limpar filtros', 'clear-stock')}</div></div>`)}
+      <div class="stack" id="stock-results">${stockResults()}</div></div>`;
+  }
+
+  function showResults() {
+    const result = G.monthly(data.proposals, resultMonth);
+    const rows = [...result.closed].sort((first, second) => second.closedDate.localeCompare(first.closedDate)).map((item) => [
+      `<strong>${h(item.customer)}</strong><small>${h(item.vehicle)}</small>`, h(G.dateLabel(item.closedDate)), statusTag(item.status),
+      item.status === 'won' ? `${h(G.brl(item.finalValue ?? item.price))}<small>${h(item.finalKind || item.kind)}</small>` : h(item.lossReason || '—'),
+      item.status === 'won' && G.hasTrade(item.finalKind || item.kind) ? `${h(G.brl(item.finalTrade))}<small>${h(item.plate || '—')}</small>` : '—',
+      item.status === 'won' ? button('Editar venda', 'sale-dialog', { id: item.id, small: true }) : button('Abrir', 'open-proposal', { id: item.id, small: true }),
+    ]);
+    return heading('Resultados mensais', 'Veja as negociações encerradas e o valor final registrado nas vendas.', field('Mês dos resultados', 'resultMonth', resultMonth, { type: 'month' })) +
+      `<div class="stat-grid">${stat('✓', 'Vendas realizadas', result.won.length, monthLabel(resultMonth))}${stat('×', 'Vendas não realizadas', result.lost.length, monthLabel(resultMonth))}${stat('$', 'Total vendido', G.brl(result.revenue), 'Soma dos valores finais')}${stat('%', 'Conversão', `${result.rate}%`, 'Entre negociações encerradas')}</div>` +
+      card('Negociações encerradas', table(['Cliente e veículo', 'Data', 'Situação', 'Valor ou motivo', 'Troca', 'Ação'], rows, 'Nenhuma negociação encerrada no mês selecionado.'), { flush: true, action: '<a class="text-button" href="#propostas">Ver propostas em aberto</a>' });
+  }
+
+  function ruleFields(values) {
+    return [
+      field('Quilometragem de referência por ano', 'annualKm', values.annualKm, { type: 'number', required: true, attrs: 'min="0" step="1"' }),
+      amount('Ajuste por km excedente (R$)', 'extraKmRate', values.extraKmRate, true),
+      field('Preço de anúncio (% da referência)', 'listingPercent', values.listingPercent, { type: 'number', required: true, attrs: 'min="0" max="200" step="0.01"' }),
+      field('Margem-alvo (% do anúncio)', 'marginPercent', values.marginPercent, { type: 'number', required: true, attrs: 'min="0" max="100" step="0.01"' }),
+    ].join('');
+  }
+
+  function showRules() {
+    const rules = data.exceptions.map((rule) => `<div class="list-item"><div><strong>${h(rule.name)}</strong><p>${h(G.vehicleName(rule) || 'Todos os veículos')} · ${h(rule.minKm || 0)} km a ${h(rule.maxKm || 'sem limite')}</p></div><div class="toolbar">${button('Editar', 'rule-dialog', { id: rule.id })}${button('Remover', 'rule-remove', { id: rule.id })}</div></div>`).join('');
+    return heading('Regras da loja', 'Configure e compare hipóteses de avaliação para validar com a Comeri.') +
+      `<div class="stack"><p class="notice">Estas são regras de demonstração. Compare os resultados com avaliações reais antes de usar valores comerciais.</p><div class="grid equal">
+        ${card('Regra geral', `<form id="rules-form" class="stack"><div class="fields">${ruleFields(data.rules)}</div><div class="toolbar"><button class="button primary" type="submit">Salvar regra geral</button></div></form>`, { description: 'A regra geral se aplica quando nenhuma exceção é encontrada.' })}
+        ${card('Exceções por veículo', `<div class="list">${rules || '<p class="field-note">Nenhuma exceção cadastrada.</p>'}</div>`, { description: 'A regra que coincide em mais campos tem prioridade.', action: button('+ Nova exceção', 'rule-dialog') })}
+      </div>${card('Arquivo de regras do piloto', `<div class="stack"><p class="field-note">Importe ou exporte as regras em JSON deste app. A compatibilidade com o arquivo do Giro SP depende de validar o formato original.</p><div class="toolbar">${button('Exportar regras', 'export-rules')}<label class="button" for="import-rules">Importar regras</label><input type="file" id="import-rules" accept=".json,application/json" hidden></div></div>`)}</div>`;
+  }
+
+  const roadmap = [
+    ['Precificação e FIPE', 'Validar com a loja', 'amber', 'Compare o teto de compra, os custos e a margem calculada com avaliações já aprovadas pela Comeri. Use o arquivo do Giro SP ou exemplos reais para confirmar as faixas, exceções e arredondamentos.', 'Depois, conecte uma fonte autorizada de FIPE, com código do veículo, mês e registro da origem.'],
+    ['Equipe e dados entre computadores', 'Prioridade para a operação', 'violet', 'Neste piloto, propostas, estoque e resultados ficam no navegador. Para uso comercial, a mesma negociação precisa aparecer para os usuários autorizados em outro dispositivo.', 'Defina perfis de vendedor e gerente, histórico de alterações e acesso aos registros por loja.'],
+    ['IA para responder objeções', 'Integração pendente', 'amber', 'Teste os modelos disponíveis na aba WhatsApp. A versão com IA deve interpretar a pergunta e a proposta atual, sugerir uma resposta editável e manter as condições aprovadas.', 'Use as respostas revisadas pelos vendedores para testar a qualidade antes de liberar para a equipe.'],
+    ['Estoque e CRM', 'Integração futura', 'neutral', 'O cadastro de estoque é manual. Na prática, é preciso decidir quem atualiza a disponibilidade e onde ficam os retornos da equipe.', 'Valide as possibilidades de integração com DealerNet e Syonet para evitar digitação duplicada.'],
+    ['Resultados e gestão de margem', 'Evolução gerencial', 'neutral', 'O painel já registra valor vendido, conversão e dados da troca. Para comparar desempenho, falta vincular o vendedor e calcular a margem final a partir dos custos reais.', 'O piloto pode medir tempo de preparo de propostas, conversão e margem por carro.'],
+    ['Assinatura para outras lojas', 'Após o piloto interno', 'neutral', 'O produto comercial precisa de cadastro de concessionárias, isolamento dos dados por loja e gestão de planos.', 'Use os resultados do piloto da Comeri para definir a oferta e a cobrança.'],
+  ];
+
+  function showRoadmap() {
+    return heading('O que falta', 'Pontos para avaliar antes de levar o Giro à operação da Comeri.') +
+      `<div class="stack">${card('Roteiro para testar o piloto', `<div class="toolbar">${link('Avaliar a troca', '#avaliacao', true)}${link('Montar proposta', '#propostas')}${link('Preparar WhatsApp', '#whatsapp')}${link('Acompanhar resultados', '#resultados')}</div>`, { description: 'Teste uma negociação com troca e financiamento, registre o retorno e marque o resultado da venda.' })}
+      <div class="roadmap">${roadmap.map(([title, label, color, text, next], index) => `<details${index < 2 ? ' open' : ''}><summary>${h(title)} ${tag(label, color)}</summary><section><p>${h(text)}</p><p>${h(next)}</p></section></details>`).join('')}</div></div>`;
+  }
+
+  const views = { inicio: showHome, avaliacao: showEvaluation, propostas: showProposals, whatsapp: showWhatsapp, retornos: showReturns, estoque: showStock, resultados: showResults, regras: showRules, melhorias: showRoadmap };
+
+  function route() {
+    const key = window.location.hash.slice(1);
+    return Object.hasOwn(views, key) ? key : 'inicio';
+  }
+
+  function render() {
+    const page = route();
+    const navigation = Object.entries(routes).map(([key, [label, glyph]]) => `<a class="nav-link${key === 'melhorias' ? ' menu-end' : ''}" href="#${key}"${key === page ? ' aria-current="page"' : ''}>${icon(glyph)}${h(label)}</a>`).join('');
+    document.title = `${routes[page][0]} | Giro Seminovos`;
+    app.innerHTML = `<div class="shell"><aside class="sidebar">
+      <div class="brand"><div class="brand-mark" aria-hidden="true">G</div><div><strong>Giro Seminovos</strong><small>Comeri</small></div></div>
+      <nav class="menu" aria-label="Módulos do Giro">${navigation}</nav>
+      <div class="sidebar-end"><span class="avatar" aria-hidden="true">CO</span><div><strong>Piloto Comeri</strong><small>Dados deste navegador</small></div></div>
+    </aside><main class="main" id="workspace" tabindex="-1">
+      <header class="topbar"><div class="topbar-path">Comeri <span class="crumb" aria-hidden="true">/</span> <strong>${h(routes[page][0])}</strong></div>${tag(storageOK ? 'Modo demonstração' : 'Salvamento indisponível', storageOK ? 'violet' : 'red')}</header>
+      <div class="content">${views[page]()}</div></main></div>`;
+  }
+
+  function go(page) {
+    if (route() === page) render();
+    else window.location.hash = page;
+  }
+
+  window.addEventListener('hashchange', () => {
+    render();
+    if (window.location.hash !== '#workspace') {
+      window.scrollTo(0, 0);
+      document.querySelector('#workspace')?.focus({ preventScroll: true });
+    }
+  });
+
+  function refresh(id, output) {
+    const element = document.getElementById(id);
+    if (element) element.innerHTML = output();
+  }
+
+  function openProposal(id) {
+    const proposal = data.proposals.find((item) => item.id === id);
+    if (!proposal) return;
+    draft = { ...proposal };
+    go('propostas');
+    document.getElementById('workspace')?.scrollIntoView();
+  }
+
+  function newProposal() {
+    draft = G.emptyProposal();
+    Object.assign(wa, { selected: '', message: '', customer: '', response: '', kind: '', lastKind: '', variant: -1 });
+    go('propostas');
+    document.getElementById('workspace')?.scrollIntoView();
+  }
+
+  function showDialog(title, form, submitLabel, body, id = '') {
+    dialog.innerHTML = `<h2 id="dialog-title">${h(title)}</h2><form data-form="${h(form)}" data-id="${h(id)}" class="stack">${body}<p class="notice error" role="alert" hidden></p><div class="dialog-actions">${button('Cancelar', 'cancel-dialog')}<button type="submit" class="button primary">${h(submitLabel)}</button></div></form>`;
+    dialog.showModal();
+  }
+
+  function saleDialog(id) {
+    const proposal = data.proposals.find((item) => item.id === id);
+    if (!proposal) return;
+    const closed = proposal.status === 'won';
+    const kind = closed ? proposal.finalKind || proposal.kind : proposal.kind;
+    const value = closed ? proposal.finalValue ?? proposal.price : proposal.price;
+    const appraisal = closed ? proposal.finalTrade ?? proposal.trade : proposal.trade;
+    showDialog(closed ? 'Editar dados da venda' : 'Registrar venda realizada', 'sale', 'Salvar venda', `
+      <p>${h(proposal.customer)} · ${h(proposal.vehicle)}</p>
+      <div class="fields">
+        ${amount('Valor final da venda (R$)', 'finalValue', value, true, '', 0.01)}
+        ${field('Data da venda', 'closedDate', proposal.closedDate || today, { type: 'date', required: true, attrs: `max="${today}"` })}
+        ${select('Tipo de negociação', 'finalKind', kind, G.kinds)}
+      </div><div id="sale-trade" class="fields"${G.hasTrade(kind) ? '' : ' hidden'}>
+        ${amount('Avaliação bruta da troca (R$)', 'finalTrade', appraisal, G.hasTrade(kind))}
+        ${field('Placa do veículo recebido', 'plate', proposal.plate, { required: G.hasTrade(kind), attrs: 'maxlength="8" pattern="[A-Za-z]{3}-?[0-9][A-Za-z0-9][0-9]{2}"', placeholder: 'ABC1D23' })}
+      </div>`, id);
+  }
+
+  function lossDialog(id) {
+    const proposal = data.proposals.find((item) => item.id === id);
+    if (!proposal) return;
+    showDialog('Registrar venda não realizada', 'loss', 'Encerrar negociação', `
+      <p>${h(proposal.customer)} · ${h(proposal.vehicle)}</p><div class="fields">
+      ${field('Data de encerramento', 'closedDate', today, { type: 'date', required: true, attrs: `max="${today}"` })}
+      ${select('Motivo da perda', 'lossReason', '', ['Preço', 'Avaliação da troca', 'Financiamento', 'Estoque', 'Cliente desistiu', 'Outro'], { first: 'Selecione, se souber' })}</div>`, id);
+  }
+
+  function stockDialog(id) {
+    const vehicle = data.stock.find((item) => item.id === id) ?? {};
+    showDialog(id ? 'Editar veículo' : 'Cadastrar veículo', 'stock', 'Salvar veículo', `<div class="fields">
+      ${field('Marca', 'brand', vehicle.brand, { required: true })}${field('Modelo', 'model', vehicle.model, { required: true })}
+      ${field('Versão', 'version', vehicle.version, { required: true })}${field('Ano-modelo', 'year', vehicle.year, { type: 'number', required: true, attrs: 'min="1900" step="1"' })}
+      ${select('Câmbio', 'transmission', vehicle.transmission || 'Manual', ['Manual', 'Automático'])}
+      ${select('Categoria', 'type', vehicle.type || 'Hatch', ['Hatch', 'SUV', 'Sedã', 'Picape', 'Outro'])}
+      ${field('Quilometragem', 'km', vehicle.km, { type: 'number', required: true, attrs: 'min="0" step="1"' })}
+      ${amount('Preço de anúncio (R$)', 'price', vehicle.price, true, '', 0.01)}</div>`, id);
+  }
+
+  function ruleDialog(id) {
+    const rule = data.exceptions.find((item) => item.id === id) ?? data.rules;
+    showDialog(id ? 'Editar exceção' : 'Criar exceção', 'exception', 'Salvar exceção', `<div class="fields">
+      ${field('Nome da regra', 'name', rule.name, { required: true, wide: true })}
+      ${field('Marca', 'brand', rule.brand)}${field('Modelo', 'model', rule.model)}
+      ${field('Versão', 'version', rule.version)}${field('Ano-modelo', 'year', rule.year, { type: 'number', attrs: 'min="1900" step="1"' })}
+      ${field('Quilometragem mínima', 'minKm', rule.minKm, { type: 'number', attrs: 'min="0" step="1"' })}
+      ${field('Quilometragem máxima', 'maxKm', rule.maxKm, { type: 'number', attrs: 'min="0" step="1"' })}
+      ${ruleFields(rule)}</div><p>Deixe os filtros em branco para aplicar a exceção a todos os veículos.</p>`, id);
+  }
+
+  function uniqueCatalogItem(fields) {
+    const matches = G.catalog.filter((item) => ['brand', 'model', 'version', 'year'].every((part) => !G.clean(fields[part]) || G.norm(fields[part]) === G.norm(item[part])));
+    return G.clean(fields.model) && matches.length === 1 ? matches[0] : null;
+  }
+
+  function sampleFipe() {
+    const sample = uniqueCatalogItem(assessment);
+    if (!sample) return notify('Escolha um veículo do catálogo com marca e modelo ou informe o valor consultado na FIPE.');
+    const { brand, model, version, year, fipe } = sample;
+    assessment = { ...assessment, brand, model, version, year, fipe, fipeMonth: currentMonth, fipeSource: 'Catálogo de demonstração' };
+    render();
+    notify('Valor de demonstração preenchido.');
+  }
+
+  function useEvaluation() {
+    if (!G.number(assessment.fipe)) return notify('Informe o valor de referência para usar a avaliação.');
+    draft = { ...draft, kind: G.hasFinance(draft.kind) ? 'Troca + financiamento' : 'Troca + à vista', trade: G.evaluate(assessment, data.rules, data.exceptions).ceiling };
+    go('propostas');
+    notify('Teto de compra preenchido no campo de avaliação da troca.');
+  }
+
+  function saveProposal(form, intent) {
+    const fields = formValues(form);
+    const previous = data.proposals.find((item) => item.id === draft.id);
+    const copy = intent === 'copy';
+    const item = { ...draft, ...fields, updated: new Date().toISOString() };
+    if (!G.hasTrade(item.kind)) Object.assign(item, { trade: '', payoff: '' });
+    if (!G.hasFinance(item.kind)) Object.assign(item, { cash: '', payment: '', term: '' });
+    if (!item.customer || !item.vehicle) return formError(form, 'Preencha o cliente e o veículo.');
+    if (G.hasFinance(item.kind) && Boolean(G.number(item.payment)) !== Boolean(item.term)) return formError(form, 'Preencha a parcela e a quantidade conforme a cotação, ou deixe ambos em branco.');
+    if (!previous || copy) {
+      Object.assign(item, { id: uuid(), created: today, status: 'open', done: false, closedDate: '', finalValue: '', finalKind: '', finalTrade: '', plate: '', lossReason: '' });
+      data.proposals.unshift(item);
+    } else {
+      if (['nextDate', 'nextTime', 'nextAction'].some((fieldName) => G.clean(item[fieldName]) !== G.clean(previous[fieldName]))) item.done = false;
+      Object.assign(previous, item);
+    }
+    draft = { ...item };
+    persist(copy ? 'Cópia da proposta salva.' : 'Proposta salva.');
+    if (intent === 'whatsapp') {
+      wa.selected = item.id;
+      wa.message = G.proposalMessage(item);
+      go('whatsapp');
+    } else render();
+  }
+
+  function formValues(form) {
+    return Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, G.clean(value)]));
+  }
+
+  function formError(form, message) {
+    const output = form.querySelector('[role="alert"]');
+    if (output) {
+      output.textContent = message;
+      output.hidden = false;
+    } else notify(message);
+  }
+
+  function storeRules(fields) {
+    return Object.fromEntries(['annualKm', 'extraKmRate', 'listingPercent', 'marginPercent'].map((key) => [key, Number(fields[key])]));
+  }
+
+  function saveDialog(form) {
+    const fields = formValues(form);
+    const { form: action, id } = form.dataset;
+    let message = '';
+    if (action === 'sale' || action === 'loss' || action === 'reopen') {
+      const proposal = data.proposals.find((item) => item.id === id);
+      if (!proposal) return;
+      if (action === 'sale') {
+        const trade = G.hasTrade(fields.finalKind);
+        Object.assign(proposal, { ...fields, status: 'won', updated: today, finalTrade: trade ? Number(fields.finalTrade) : '', plate: trade ? fields.plate.replace('-', '').toUpperCase() : '', lossReason: '' });
+        message = 'Venda realizada registrada.';
+      } else if (action === 'loss') {
+        Object.assign(proposal, { ...fields, status: 'lost', updated: today, finalValue: '', finalKind: '', finalTrade: '', plate: '' });
+        message = 'Encerramento registrado.';
+      } else {
+        Object.assign(proposal, { status: 'open', updated: today, closedDate: '', finalValue: '', finalKind: '', finalTrade: '', plate: '', lossReason: '' });
+        message = 'Negociação reaberta.';
+      }
+      if (draft.id === id) draft = { ...proposal };
+    } else if (action === 'stock') {
+      if (!fields.brand || !fields.model || !fields.version) return formError(form, 'Preencha marca, modelo e versão.');
+      const existing = data.stock.find((item) => item.id === id);
+      const item = { ...fields, id: id || uuid(), price: Number(fields.price), km: Number(fields.km), year: Number(fields.year) };
+      if (existing) Object.assign(existing, item);
+      else data.stock.push(item);
+      message = 'Veículo salvo no estoque.';
+    } else if (action === 'exception') {
+      if (!fields.name) return formError(form, 'Informe o nome da regra.');
+      if (fields.maxKm !== '' && Number(fields.maxKm) < Number(fields.minKm)) return formError(form, 'A quilometragem máxima precisa ser maior ou igual à mínima.');
+      const item = { ...fields, ...storeRules(fields), id: id || uuid() };
+      const existing = data.exceptions.find((rule) => rule.id === id);
+      if (existing) Object.assign(existing, item);
+      else data.exceptions.push(item);
+      message = 'Exceção salva.';
+    } else if (action === 'remove-rule') {
+      data.exceptions = data.exceptions.filter((rule) => rule.id !== id);
+      message = 'Exceção removida.';
+    } else if (action === 'replace-rules' && pendingRules) {
+      data.rules = pendingRules.rules;
+      data.exceptions = pendingRules.exceptions;
+      message = 'Regras importadas.';
+    }
+    if (!message) return;
+    dialog.close();
+    persist(message);
+    render();
+  }
+
+  function downloadRules() {
+    const text = JSON.stringify({ format: 'giro-piloto-v1', rules: data.rules, exceptions: data.exceptions }, null, 2);
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'regras-giro-piloto.json';
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  let pendingRules;
+
+  async function importRules(file) {
+    if (!file) return;
+    try {
+      const input = JSON.parse(await file.text());
+      const limits = { annualKm: Infinity, extraKmRate: Infinity, listingPercent: 200, marginPercent: 100 };
+      const valid = (rule) => rule && Object.entries(limits).every(([fieldName, max]) => Number.isFinite(rule[fieldName]) && rule[fieldName] >= 0 && rule[fieldName] <= max);
+      const optionalKm = (value) => value === '' || Number.isFinite(Number(value)) && Number(value) >= 0;
+      if (input?.format !== 'giro-piloto-v1' || !valid(input.rules) || !Array.isArray(input.exceptions) ||
+          !input.exceptions.every((rule) => valid(rule) && typeof rule.name === 'string' && G.clean(rule.name) && optionalKm(rule.minKm) && optionalKm(rule.maxKm) && (rule.maxKm === '' || Number(rule.maxKm) >= Number(rule.minKm)))) {
+        return notify('Arquivo inválido. Use um JSON exportado pelo Giro Piloto.');
+      }
+      pendingRules = { rules: storeRules(input.rules), exceptions: input.exceptions.map((rule) => ({ ...storeRules(rule), id: uuid(), name: G.clean(rule.name), brand: G.clean(rule.brand), model: G.clean(rule.model), version: G.clean(rule.version), year: G.clean(rule.year), minKm: G.clean(rule.minKm), maxKm: G.clean(rule.maxKm) })) };
+      showDialog('Importar regras do piloto', 'replace-rules', 'Substituir regras', `<p>O arquivo substituirá a regra geral e as exceções atuais por ${pendingRules.exceptions.length} exceção(ões) do arquivo.</p>`);
+    } catch { notify('Não foi possível ler este arquivo JSON.'); }
+  }
+
+  function compare() {
+    if (!G.clean(wa.store.model) || !G.clean(wa.competitor.model)) return notify('Preencha o modelo do carro da loja e do concorrente.');
+    const compact = (car) => [car.brand, car.model, G.clean(car.version).split(/\s+/)[0], car.year].filter(Boolean).join(' ');
+    const query = `${compact(wa.store)} vs ${compact(wa.competitor)} ${wa.criterion || 'comparativo'}`;
+    window.open(`https://www.google.com/search?q=${encodeURIComponent(query)}`, '_blank', 'noopener,noreferrer');
+  }
+
+  function generateMessage() {
+    const proposal = data.proposals.find((item) => item.id === wa.selected);
+    if (!proposal) return notify('Selecione uma proposta salva.');
+    wa.message = G.proposalMessage(proposal);
+    document.querySelector('#wa-message [name="message"]').value = wa.message;
+    notify('Mensagem pronta para revisar.');
+  }
+
+  function generateResponse() {
+    if (!G.clean(wa.customer)) return notify('Cole a mensagem do cliente primeiro.');
+    const kind = wa.kind || G.detectObjection(wa.customer);
+    const templates = G.replies[kind];
+    wa.variant = wa.lastKind === kind ? (wa.variant + 1) % templates.length : 0;
+    wa.lastKind = kind;
+    wa.response = templates[wa.variant];
+    document.querySelector('#wa-response [name="response"]').value = wa.response;
+    notify(`Sugestão de resposta · ${kind}`);
+  }
+
+  async function copyValue(value, selector) {
+    if (!G.clean(value)) return notify('Gere ou escreva um texto antes de copiar.');
+    try {
+      await navigator.clipboard.writeText(value);
+      notify('Texto copiado.');
+    } catch {
+      const element = document.querySelector(selector);
+      element?.focus();
+      element?.select();
+      if (document.execCommand?.('copy')) notify('Texto copiado.');
+      else notify('Texto selecionado para copiar.');
+    }
+  }
+
+  function openWhatsapp() {
+    if (!G.clean(wa.message)) return notify('Escreva ou gere a mensagem antes de abrir o WhatsApp.');
+    const proposal = data.proposals.find((item) => item.id === wa.selected);
+    let phone = G.clean(proposal?.phone).replace(/\D/g, '');
+    if (phone.length === 10 || phone.length === 11) phone = '55' + phone;
+    window.open(`https://wa.me/${phone.length >= 12 ? phone : ''}?text=${encodeURIComponent(wa.message)}`, '_blank', 'noopener,noreferrer');
+  }
+
+  function updateCatalogInput(input) {
+    const { catalog: prefix, part } = input.dataset;
+    const value = prefix === 'ev-' ? assessment : prefix === 'store-' ? wa.store : wa.competitor;
+    value[part] = input.value;
+    const fields = ['brand', 'model', 'version', 'year'];
+    const optionsRoot = document.getElementById(prefix === 'ev-' ? 'evaluation-catalog' : `${prefix}catalog`);
+    for (const subsequent of fields.slice(fields.indexOf(part) + 1)) {
+      const prior = fields.slice(0, fields.indexOf(subsequent));
+      const options = [...new Set(G.catalog.filter((item) => prior.every((fieldName) => !G.clean(value[fieldName]) || G.norm(item[fieldName]) === G.norm(value[fieldName]))).map((item) => item[subsequent]))];
+      optionsRoot.querySelector(`#${prefix}${subsequent}-options`).innerHTML = options.map((option) => `<option value="${h(option)}"></option>`).join('');
+    }
+    if (prefix === 'ev-' && assessment.fipeSource === 'Catálogo de demonstração') {
+      const item = uniqueCatalogItem(assessment);
+      if (!item || Number(assessment.fipe) !== item.fipe) {
+        assessment.fipe = '';
+        assessment.fipeSource = '';
+        document.getElementById('fipe-value').value = '';
+        document.querySelector('[name="fipeSource"]').value = '';
+      }
+    }
+    if (prefix === 'ev-') refresh('evaluation-summary', evaluationSummary);
+  }
+
+  app.addEventListener('input', (event) => {
+    const input = event.target;
+    if (!input.name || input.name === 'intent') return;
+    if (input.dataset.catalog) return updateCatalogInput(input);
+    const { name, value } = input;
+    if (input.closest('#evaluation-form')) {
+      assessment[name] = value;
+      if (name === 'fipe' && assessment.fipeSource === 'Catálogo de demonstração') {
+        assessment.fipeSource = '';
+        document.querySelector('[name="fipeSource"]').value = '';
+      }
+      refresh('evaluation-summary', evaluationSummary);
+    } else if (input.closest('#proposal-form')) {
+      draft[name] = value;
+      refresh('proposal-summary', proposalSummary);
+    } else if (input.closest('#proposal-filters')) {
+      proposalFilter[name] = value;
+      refresh('proposal-list', proposalList);
+    } else if (input.closest('#stock-filters')) {
+      stockFilter[name] = value;
+      refresh('stock-results', stockResults);
+    } else if (input.closest('#wa-message, #wa-response, #wa-compare')) {
+      wa[name] = value;
+    }
+  });
+
+  app.addEventListener('change', (event) => {
+    const input = event.target;
+    if (input.name === 'kind' && input.closest('#proposal-form')) {
+      refresh('financial-fields', financialFields);
+    } else if (input.name === 'returnFilter') {
+      returnFilter = input.value;
+      render();
+      document.querySelector('[name="returnFilter"]')?.focus();
+    } else if (input.name === 'resultMonth' && input.value) {
+      resultMonth = input.value;
+      render();
+      document.querySelector('[name="resultMonth"]')?.focus();
+    } else if (input.id === 'import-rules') {
+      importRules(input.files[0]);
+      input.value = '';
+    }
+  });
+
+  dialog.addEventListener('change', (event) => {
+    if (event.target.name !== 'finalKind') return;
+    const fields = dialog.querySelector('#sale-trade');
+    const trade = G.hasTrade(event.target.value);
+    fields.hidden = !trade;
+    fields.querySelectorAll('input').forEach((input) => { input.required = trade; });
+  });
+
+  const actions = {
+    'new-proposal': newProposal, 'open-proposal': openProposal, 'sample-fipe': sampleFipe, 'use-evaluation': useEvaluation,
+    'sale-dialog': saleDialog, 'loss-dialog': lossDialog, 'stock-dialog': stockDialog, 'rule-dialog': ruleDialog,
+    'cancel-dialog': () => dialog.close(), 'export-rules': downloadRules, compare,
+    'generate-message': generateMessage, 'objection-response': generateResponse, 'open-whatsapp': openWhatsapp,
+    'copy-message': () => copyValue(wa.message, '#wa-message [name="message"]'),
+    'copy-response': () => copyValue(wa.response, '#wa-response [name="response"]'),
+    'rule-remove': (id) => showDialog('Remover exceção', 'remove-rule', 'Remover', '<p>A avaliação passará a usar a regra geral ou outra exceção aplicável.</p>', id),
+    'reopen-proposal': (id) => showDialog('Reabrir negociação', 'reopen', 'Reabrir', '<p>A negociação voltará a aparecer como aberta nos relatórios.</p>', id),
+    'toggle-return': (id) => {
+      const proposal = data.proposals.find((item) => item.id === id);
+      if (!proposal) return;
+      proposal.done = !proposal.done;
+      if (draft.id === id) draft.done = proposal.done;
+      persist(proposal.done ? 'Retorno concluído.' : 'Retorno reaberto.');
+      render();
+    },
+    'stock-proposal': (id) => {
+      const vehicle = data.stock.find((item) => item.id === id);
+      if (!vehicle) return;
+      draft = { ...draft, vehicle: G.vehicleName(vehicle), price: vehicle.price };
+      go('propostas');
+      notify('Veículo e preço preenchidos na proposta.');
+    },
+    'clear-stock': () => { stockFilter = { budget: '', transmission: '', type: '' }; render(); },
+    'use-response': () => {
+      if (!G.clean(wa.response)) return notify('Gere ou escreva a resposta primeiro.');
+      wa.message = wa.response;
+      document.querySelector('#wa-message [name="message"]').value = wa.message;
+      notify('Resposta inserida na mensagem de WhatsApp.');
+    },
+  };
+
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('.skip')) {
+      event.preventDefault();
+      document.getElementById('workspace')?.focus();
+      return;
+    }
+    const target = event.target.closest('[data-action]');
+    if (target) actions[target.dataset.action]?.(target.dataset.id);
+  });
+
+  document.addEventListener('submit', (event) => {
+    const form = event.target;
+    event.preventDefault();
+    if (form.id === 'proposal-form') saveProposal(form, event.submitter?.value);
+    else if (form.id === 'rules-form') {
+      data.rules = storeRules(formValues(form));
+      persist('Regra geral salva.');
+      render();
+    } else if (dialog.contains(form)) saveDialog(form);
+  });
+
+  render();
+})();
