@@ -3,7 +3,6 @@
   "framework": null,
   "buildCommand": "node build-vercel.cjs",
   "outputDirectory": "dist",
-  "public": false,
   "headers": [
     {
       "source": "/inventory.js",
