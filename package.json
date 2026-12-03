@@ -1,0 +1,7 @@
+{
+  "name": "giro-seminovos",
+  "private": true,
+  "dependencies": {
+    "jspdf": "4.2.1"
+  }
+}

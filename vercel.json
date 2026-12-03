@@ -3,6 +3,12 @@
   "framework": null,
   "buildCommand": "node build-vercel.cjs",
   "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/fotos-proposta/:arquivo([a-f0-9-]{36}[0-9]{14}\\.(?:png|jpeg|jpg|webp))",
+      "destination": "https://s3.amazonaws.com/adset.images/:arquivo"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

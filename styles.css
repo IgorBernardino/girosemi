@@ -144,6 +144,10 @@ dialog p { color: var(--muted); }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .55rem; margin-top: .85rem; }
 #dialog:has(.proposal-document) { width: min(calc(100% - 1rem), 49rem); max-height: 92dvh; padding: 0; }
 .proposal-document-actions { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; padding: .75rem 1rem; background: #f7f8fc; border-bottom: 1px solid var(--line); font-size: .9rem; font-weight: 650; }
+.proposal-document-actions .field-note { font-weight: 400; }
+.proposal-message { padding: .65rem 1rem; border-bottom: 1px solid var(--line); }
+.proposal-message summary { cursor: pointer; font-size: .9rem; font-weight: 650; }
+.proposal-message .field, .proposal-message .toolbar { margin-top: .65rem; }
 .proposal-document { padding: clamp(1rem, 3vw, 2rem); background: #fff; color: #102644; overflow-wrap: anywhere; }
 .proposal-document-header { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: .4rem 1rem; border-bottom: 2px solid #163d69; padding-bottom: .8rem; margin-bottom: 1rem; }
 .proposal-document .proposal-document-brand { color: #163d69; font-size: .75rem; font-weight: 750; letter-spacing: .08em; }

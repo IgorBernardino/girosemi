@@ -27,6 +27,7 @@
   let returnFilter = 'pending';
   let resultMonth = currentMonth;
   let wa = { selected: '', message: '', customer: '', response: '', kind: '', lastKind: '', variant: -1, criterion: 'consumo', store: {}, competitor: {} };
+  let proposalDelivery;
   let timer;
 
   function load() {
@@ -336,7 +337,7 @@
           ${select('Proposta salva', 'selected', wa.selected, proposals, { first: 'Escolha uma proposta' })}
           <div class="toolbar">${button('Gerar mensagem', 'generate-message', { primary: true })}</div>
           ${textarea('Mensagem editável', 'message', wa.message, 'A proposta será preenchida aqui.')}
-          <div class="toolbar">${button('Copiar mensagem', 'copy-message')}${button('Abrir no WhatsApp', 'open-whatsapp')}</div>
+          <div class="toolbar">${button('Copiar mensagem', 'copy-message')}${button('Abrir no WhatsApp', 'open-whatsapp')}${button('Preparar envio com PDF', 'whatsapp-proposal-pdf', { disabled: !wa.selected })}</div>
         </div>`)}
         ${card('Resposta à objeção', `<div class="stack" id="wa-response">
           ${textarea('Mensagem do cliente', 'customer', wa.customer, 'Exemplo: achei que a parcela ficou alta.')}
@@ -524,7 +525,7 @@
     </section>`;
   }
 
-  function showProposalDocument(item) {
+  function showProposalDocument(item, message) {
     const issued = G.dateKey();
     const vehicle = comeriStock().find((entry) => entry.id === item.vehicleId);
     const details = vehicle ? [
@@ -544,10 +545,25 @@
     rows.push([finance ? 'Saldo a financiar' : 'Saldo a pagar', G.brl(values.balance), true]);
     if (finance && item.term && G.number(item.payment)) rows.push(['Cotação do banco', `${item.term} parcelas de ${G.brl(item.payment)}`]);
 
+    const firstName = item.customer.split(/\s+/)[0];
+    const defaultMessage = `Olá, ${firstName}! Segue em anexo a proposta do ${item.vehicle}, com as condições da negociação. Se tiver alguma dúvida, estou à disposição.`;
     dialog.innerHTML = `<div class="proposal-document-actions">
-      <span>Prévia para envio</span>
-      <div class="toolbar">${button('Voltar', 'cancel-dialog')}${button('Salvar em PDF', 'print-proposal', { primary: true })}</div>
+      <div class="toolbar">
+        ${button('Voltar', 'cancel-dialog')}
+        ${button('Baixar PDF', 'download-proposal', { disabled: true })}
+        ${button('Baixar PDF e abrir WhatsApp', 'whatsapp-proposal', { primary: true, disabled: true })}
+        <button type="button" class="button primary" data-action="share-proposal" hidden>Compartilhar PDF e mensagem</button>
+      </div>
+      <p class="field-note" id="proposal-delivery-status" role="status">Preparando o PDF…</p>
     </div>
+    <details class="proposal-message">
+      <summary>Mensagem para o WhatsApp</summary>
+      ${textarea('Mensagem editável', 'deliveryMessage', message || defaultMessage)}
+      <div class="toolbar">
+        ${button('Copiar mensagem', 'copy-delivery-message', { small: true })}
+        ${button('Imprimir ou salvar em PDF', 'print-proposal', { small: true })}
+      </div>
+    </details>
     <article class="proposal-document" aria-labelledby="dialog-title">
       <header class="proposal-document-header">
         <div><p class="proposal-document-brand">COMERI VW · SEMINOVOS</p><h2 id="dialog-title">Proposta comercial</h2></div>
@@ -572,6 +588,60 @@
     printDocument.querySelector('#dialog-title').removeAttribute('id');
     proposalPrint.replaceChildren(printDocument);
     dialog.showModal();
+    const delivery = { phone: item.phone, status: dialog.querySelector('#proposal-delivery-status') };
+    proposalDelivery = delivery;
+    prepareProposalFile(delivery, item.vehicle);
+  }
+
+  async function prepareProposalFile(delivery, name) {
+    try {
+      const article = dialog.querySelector('.proposal-document');
+      const { file, missing } = await window.GiroProposalPdf.create(article, name);
+      if (!dialog.open || !dialog.contains(delivery.status)) return;
+      delivery.file = file;
+      dialog.querySelector('[data-action="download-proposal"]').disabled = false;
+      dialog.querySelector('[data-action="whatsapp-proposal"]').disabled = false;
+      const canShare = navigator.share && navigator.canShare?.({ files: [file] });
+      dialog.querySelector('[data-action="share-proposal"]').hidden = !canShare;
+      const howToSend = canShare
+        ? 'Compartilhe o arquivo ou baixe para anexá-lo à conversa.'
+        : 'Ao abrir o WhatsApp, anexe o PDF baixado à conversa.';
+      delivery.status.textContent = (missing ? 'Algumas fotos não puderam ser incluídas no arquivo. ' : '') + howToSend;
+    } catch {
+      if (dialog.contains(delivery.status)) {
+        dialog.querySelector('.proposal-message').open = true;
+        delivery.status.textContent = 'O PDF não pôde ser preparado. Use “Imprimir ou salvar em PDF”.';
+      }
+    }
+  }
+
+  function downloadProposalFile() {
+    const file = proposalDelivery?.file;
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  function deliveryMessage() {
+    return G.clean(dialog.querySelector('[name="deliveryMessage"]').value);
+  }
+
+  async function shareProposalFile() {
+    const delivery = proposalDelivery;
+    if (!delivery?.file) return;
+    try {
+      await navigator.share({ files: [delivery.file], text: deliveryMessage() });
+    } catch (error) {
+      if (error.name !== 'AbortError' && dialog.contains(delivery.status)) {
+        delivery.status.textContent = 'O compartilhamento não abriu. Use “Baixar PDF e abrir WhatsApp”.';
+      }
+    }
   }
 
   async function printProposalDocument() {
@@ -855,9 +925,13 @@
   function openWhatsapp() {
     if (!G.clean(wa.message)) return notify('Escreva ou gere a mensagem antes de abrir o WhatsApp.');
     const proposal = data.proposals.find((item) => item.id === wa.selected);
-    let phone = G.clean(proposal?.phone).replace(/\D/g, '');
+    openWhatsappConversation(proposal?.phone, wa.message);
+  }
+
+  function openWhatsappConversation(number, message) {
+    let phone = G.clean(number).replace(/\D/g, '');
     if (phone.length === 10 || phone.length === 11) phone = '55' + phone;
-    window.open(`https://wa.me/${phone.length >= 12 ? phone : ''}?text=${encodeURIComponent(wa.message)}`, '_blank', 'noopener,noreferrer');
+    window.open(`https://wa.me/${phone.length >= 12 ? phone : ''}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
   }
 
   function updateCatalogInput(input) {
@@ -934,6 +1008,11 @@
       stockPage = 1;
       refresh('stock-results', stockResults);
     } else if (input.closest('#wa-message, #wa-response, #wa-compare')) {
+      if (name === 'selected' && wa.selected !== value) {
+        wa.message = '';
+        document.querySelector('#wa-message [name="message"]').value = '';
+        document.querySelector('[data-action="whatsapp-proposal-pdf"]').disabled = !value;
+      }
       if ((name === 'customer' || name === 'kind') && wa[name] !== value) {
         wa.lastKind = '';
         wa.variant = -1;
@@ -975,6 +1054,18 @@
     'stock-photos': stockPhotosDialog,
     'cancel-dialog': () => dialog.close(), 'export-rules': downloadRules, compare,
     'print-proposal': printProposalDocument,
+    'download-proposal': downloadProposalFile,
+    'share-proposal': shareProposalFile,
+    'whatsapp-proposal': () => {
+      if (!proposalDelivery?.file) return;
+      downloadProposalFile();
+      openWhatsappConversation(proposalDelivery.phone, deliveryMessage());
+    },
+    'copy-delivery-message': () => copyValue(deliveryMessage(), '#dialog [name="deliveryMessage"]'),
+    'whatsapp-proposal-pdf': () => {
+      const item = data.proposals.find((proposal) => proposal.id === wa.selected);
+      if (item) showProposalDocument(item, wa.message);
+    },
     'generate-message': generateMessage, 'objection-response': generateResponse, 'open-whatsapp': openWhatsapp,
     'copy-message': () => copyValue(wa.message, '#wa-message [name="message"]'),
     'copy-response': () => copyValue(wa.response, '#wa-response [name="response"]'),

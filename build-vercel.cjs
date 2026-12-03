@@ -26,14 +26,17 @@ const stock = process.env.GIRO_ESTOQUE_GZIP;
 const inventory = stock ? readInventory(stock) : null;
 
 mkdirSync(output, { recursive: true });
-for (const file of ['styles.css', 'model.js', 'app.js']) {
+for (const file of ['styles.css', 'model.js', 'proposal-pdf.js', 'app.js']) {
   copyFileSync(path.join(__dirname, file), path.join(output, file));
 }
+copyFileSync(require.resolve('jspdf/dist/jspdf.umd.min.js'), path.join(output, 'jspdf.umd.min.js'));
 
 cpSync(path.join(__dirname, 'illustrative'), path.join(output, 'illustrative'), { recursive: true });
 
 const index = readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-writeFileSync(path.join(output, 'index.html'), index.replace('src="inventory-demo.js"', 'src="inventory.js"'), 'utf8');
+writeFileSync(path.join(output, 'index.html'), index
+  .replace('src="inventory-demo.js"', 'src="inventory.js"')
+  .replace('https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js', 'jspdf.umd.min.js'), 'utf8');
 
 if (inventory) {
   writeFileSync(destination, 'globalThis.GiroComeriInventory = ' + JSON.stringify(inventory) + ';\n', 'utf8');
