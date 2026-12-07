@@ -4,21 +4,16 @@
   const G = window.Giro;
   const objectionTypes = Object.keys(G.replies);
   const replyCount = Object.values(G.replies).reduce((total, options) => total + options.length, 0);
-  const inventory = window.GiroComeriInventory;
+  const demoInventory = window.GiroComeriInventory;
+  const serverLogin = document.documentElement.hasAttribute('data-server-login');
+  let inventory = demoInventory;
   const stockPageSize = 24;
   const app = document.querySelector('#app');
   const dialog = document.querySelector('#dialog');
   const proposalPrint = document.querySelector('#proposal-print');
   const storageKey = 'giro-seminovos-laboratorio-v1';
   const profileKey = 'giro-seminovos-perfil-piloto';
-  const matrix = 'Comeri VW Matriz';
-  const profiles = [
-    { id: 'igor', name: 'Igor Bernardino', label: 'Desenvolvedor-admin', role: 'admin' },
-    { id: 'eduardo', name: 'Eduardo Maziero', label: 'Gerente Matriz', role: 'manager', store: matrix },
-    { id: 'teste1', name: 'Vendedor A', label: 'teste1', role: 'seller', store: matrix },
-    { id: 'teste2', name: 'Vendedor B', label: 'teste2', role: 'seller', store: matrix },
-    { id: 'teste3', name: 'Vendedor C', label: 'teste3', role: 'seller', store: matrix },
-  ];
+  const { matrix, profiles } = window.GiroProfiles;
   const today = G.dateKey();
   const currentMonth = today.slice(0, 7);
   const routes = {
@@ -27,8 +22,8 @@
     resultados: ['Resultados mensais', '▥'], regras: ['Regras da loja', '⚙'], melhorias: ['O que falta', '✧'],
   };
   let storageOK = true;
-  let data = load();
-  let profile = loadProfile();
+  let data = serverLogin ? null : load();
+  let profile = serverLogin ? null : loadProfile();
   const profileWork = new Map();
   let draft = G.emptyProposal();
   let assessment = {};
@@ -43,6 +38,7 @@
   let wa = emptyWhatsapp();
   let proposalDelivery;
   let timer;
+  let sessionTimer;
 
   function emptyWhatsapp() {
     return { selected: '', message: '', customer: '', response: '', kind: '', lastKind: '', variant: -1, criterion: 'consumo', store: {}, competitor: {} };
@@ -58,6 +54,7 @@
   }
 
   function changeProfile(id) {
+    if (serverLogin) return;
     const next = profiles.find((item) => item.id === id);
     if (!next || next === profile) return;
     profileWork.set(profile.id, { draft, assessment, wa });
@@ -84,6 +81,98 @@
     render();
     document.querySelector('[name="activeProfile"]').focus();
     notify(`Perfil de teste: ${profile.name}.`);
+  }
+
+  function showLogin(message = '') {
+    document.title = 'Entrar | Giro Seminovos';
+    app.innerHTML = `<main class="login-page" id="workspace">
+      <section class="card login-card" aria-labelledby="login-title">
+        <div class="card-head"><div><h1 id="login-title">Giro Seminovos</h1><p>Entre com seu usuário da Comeri.</p></div></div>
+        <form id="login-form" class="card-body stack">
+          ${field('Usuário', 'username', '', { required: true, attrs: 'autocomplete="username" autocapitalize="none" maxlength="50"' })}
+          ${field('Senha', 'password', '', { type: 'password', required: true, attrs: 'autocomplete="current-password" maxlength="128"' })}
+          <p class="notice error" role="alert"${message ? '' : ' hidden'}>${h(message)}</p>
+          <button class="button primary" type="submit">Entrar</button>
+        </form>
+      </section>
+    </main>`;
+  }
+
+  function activateSession(session) {
+    const next = profiles.find((entry) => entry.id === session?.profileId);
+    if (!next) throw new Error('Perfil indisponível. Tente entrar novamente.');
+    inventory = session.inventory ?? demoInventory;
+    profile = next;
+    data = load();
+    clearTimeout(sessionTimer);
+    sessionTimer = setTimeout(() => endSession('Sua sessão expirou. Entre novamente.'), Math.max(0, session.expiresAt - Date.now()));
+    render();
+  }
+
+  async function startSession() {
+    if (!serverLogin) return render();
+    app.innerHTML = '<main class="login-page" id="workspace"><p role="status">Carregando sessão…</p></main>';
+    try {
+      const response = await fetch('/api/session', { cache: 'no-store' });
+      if (response.ok) return activateSession(await response.json());
+      if (response.status === 401) return showLogin();
+    } catch {}
+    showLogin('Não foi possível verificar a sessão. Tente entrar novamente.');
+  }
+
+  async function login(form) {
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    form.querySelector('[role="alert"]').hidden = true;
+    try {
+      const { username, password } = form.elements;
+      const response = await fetch('/api/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username.value, password: password.value }),
+      });
+      const session = await response.json();
+      if (!response.ok) return formError(form, session.error || 'Não foi possível entrar.');
+      activateSession(session);
+    } catch {
+      formError(form, 'Não foi possível entrar. Verifique a conexão e tente novamente.');
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  async function logout() {
+    const submit = app.querySelector('[data-action="logout"]');
+    submit.disabled = true;
+    try {
+      const response = await fetch('/api/session', { method: 'DELETE' });
+      if (!response.ok) throw new Error('Logout indisponível');
+      endSession();
+    } catch {
+      submit.disabled = false;
+      notify('Não foi possível sair. Tente novamente.');
+    }
+  }
+
+  function endSession(message) {
+    clearTimeout(sessionTimer);
+    if (dialog.open) dialog.close();
+    proposalPrint.replaceChildren();
+    proposalDelivery = null;
+    clearTimeout(timer);
+    document.getElementById('toast').hidden = true;
+    profile = data = null;
+    inventory = demoInventory;
+    draft = G.emptyProposal();
+    assessment = {};
+    wa = emptyWhatsapp();
+    proposalFilter = { query: '', status: '' };
+    stockFilter = { query: '', store: '', budget: '', transmission: '', type: '' };
+    stockPage = 1;
+    returnFilter = 'pending';
+    resultMonth = currentMonth;
+    showLogin(message);
+    app.querySelector('[name="username"]').focus();
   }
 
   function load() {
@@ -532,6 +621,7 @@
   }
 
   function render() {
+    if (!profile) return;
     const page = route();
     const navigation = Object.entries(routes).filter(([key]) => key !== 'regras' || profile.role === 'admin')
       .map(([key, [label, glyph]]) => `<a class="nav-link${key === 'melhorias' ? ' menu-end' : ''}" href="#${key}"${key === page ? ' aria-current="page"' : ''}>${icon(glyph)}${h(label)}</a>`).join('');
@@ -542,8 +632,10 @@
       <div class="sidebar-end"><span class="avatar" aria-hidden="true">CO</span><div><strong>Piloto Comeri</strong><small>Dados deste navegador</small></div></div>
     </aside><main class="main" id="workspace" tabindex="-1">
       <header class="topbar"><div class="topbar-path">Comeri <span class="crumb" aria-hidden="true">/</span> <strong>${h(routes[page][0])}</strong></div>
-        <div class="topbar-profile">${select('Perfil de teste', 'activeProfile', profile.id, profiles.map((item) => [item.id, `${item.name} · ${item.label}`]))}
-          <p class="field-note">${storageOK ? 'Dados de teste neste navegador' : 'Salvamento indisponível'}</p>
+        <div class="topbar-profile">${serverLogin
+          ? `<div class="topbar-account"><div><strong>${h(profile.name)}</strong><p class="field-note">${h(profile.role === 'seller' ? 'Vendedor · Matriz' : profile.label)}</p></div>${button('Sair', 'logout', { small: true })}</div>`
+          : select('Perfil de teste', 'activeProfile', profile.id, profiles.map((item) => [item.id, `${item.name} · ${item.label}`]))}
+          <p class="field-note">${storageOK ? 'Dados deste navegador' : 'Salvamento indisponível'}</p>
         </div></header>
       <div class="content">${views[page]()}</div></main></div>`;
   }
@@ -1307,6 +1399,7 @@
   });
 
   const actions = {
+    logout,
     'new-proposal': newProposal, 'open-proposal': openProposal, 'sample-fipe': sampleFipe, 'use-evaluation': useEvaluation,
     'lookup-fipe': showFipeLookup,
     'retry-fipe': () => {
@@ -1371,7 +1464,7 @@
       return;
     }
     const target = event.target.closest('[data-action]');
-    if (!target) return;
+    if (!target || !profile) return;
     const { action, id } = target.dataset;
     if (adminActions.has(action) && profile.role !== 'admin') return;
     actions[action]?.(id);
@@ -1380,6 +1473,8 @@
   document.addEventListener('submit', (event) => {
     const form = event.target;
     event.preventDefault();
+    if (form.id === 'login-form' && serverLogin) return login(form);
+    if (!profile) return;
     if (form.id === 'proposal-form') saveProposal(form, event.submitter?.value);
     else if (form.id === 'rules-form') {
       if (profile.role !== 'admin') return;
@@ -1397,5 +1492,5 @@
     photo.nextElementSibling.hidden = false;
   }, true);
 
-  render();
+  startSession();
 })();

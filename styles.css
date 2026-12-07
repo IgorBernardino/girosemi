@@ -57,6 +57,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .topbar-profile .field { gap: .15rem; }
 .topbar-profile .field > span, .topbar-profile .field-note { font-size: .75rem; }
 .topbar-profile select { min-height: 2rem; font-size: .88rem; }
+.topbar-account { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .8rem; }
+.topbar-account strong { font-size: .9rem; }
+.login-page { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; }
+.login-card { width: min(100%, 25rem); }
+.login-card h1 { font-size: 1.65rem; }
+.login-card .button { justify-self: start; }
 .crumb { color: #8a95a8; }
 .content { max-width: 96rem; margin: 0 auto; padding: clamp(1rem, 3vw, 2.55rem); }
 .page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }

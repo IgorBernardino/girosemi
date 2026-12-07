@@ -18,15 +18,6 @@
           "value": "noindex, nofollow"
         }
       ]
-    },
-    {
-      "source": "/inventory.js",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-store"
-        }
-      ]
     }
   ]
 }
