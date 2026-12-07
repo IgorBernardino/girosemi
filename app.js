@@ -412,6 +412,10 @@
     return [G.vehicleName(vehicle), vehicle.plateEnd && `placa final ${vehicle.plateEnd}`, vehicle.store].filter(Boolean).join(' · ');
   }
 
+  function stockMileage(vehicle) {
+    return Number.isFinite(vehicle?.km) ? `${G.formatNumber.format(vehicle.km)} km` : '';
+  }
+
   function safePhotoLink(value) {
     try {
       const url = new URL(value);
@@ -446,7 +450,7 @@
     const { photo, illustrative: illustrativePhoto, album } = vehicleMedia(vehicle);
     const name = G.vehicleName(vehicle);
     const description = illustrativePhoto ? `Foto ilustrativa de ${name}` : `Foto de ${name}`;
-    return `<div class="stack">${vehiclePhoto(photo, description)}<div><h3>${h(name)}</h3><p class="field-note">${h([vehicle.store, vehicle.yearRange, vehicle.color, vehicle.plateEnd && `Placa final ${vehicle.plateEnd}`, `${G.formatNumber.format(vehicle.km)} km`].filter(Boolean).join(' · '))}</p></div>
+    return `<div class="stack">${vehiclePhoto(photo, description)}<div><h3>${h(name)}</h3><p class="field-note">${h([vehicle.store, vehicle.yearRange, vehicle.color, vehicle.plateEnd && `Placa final ${vehicle.plateEnd}`, stockMileage(vehicle) || 'Quilometragem a confirmar'].filter(Boolean).join(' · '))}</p></div>
       ${illustrativePhoto ? `<div><div class="toolbar">${tag('Foto ilustrativa', 'amber')}<span class="field-note">Ano, versão e cor podem variar.</span></div>
         <p class="field-note">${photoCredit(vehicle.illustration)}</p></div>` : ''}
       ${vehicle.status ? `<p class="notice">Situação no relatório: ${h(vehicle.status)}. Confirme a disponibilidade com a loja.</p>` : ''}
@@ -585,7 +589,7 @@
     const visible = alternatives ? vehicles.sort((first, second) => budget ? second.price - first.price : (first.price || Infinity) - (second.price || Infinity)).slice(0, 3) : vehicles.slice((stockPage - 1) * stockPageSize, stockPage * stockPageSize);
     if (!visible.length) return `<div class="card">${empty('Nenhum veículo encontrado. Ajuste os filtros ou cadastre um veículo.')}</div>`;
     const cards = visible.map((item) => `<section class="card stock-item">${stockCover(item)}<div class="card-head"><div>${item.status ? tag(item.status, 'amber') : ''}<h2>${h(G.shortName(item))}</h2><p>${h([item.version, item.yearRange || item.year].filter(Boolean).join(' · '))}</p></div></div><div class="card-body stack">
-      <div><strong class="price">${item.price > 0 ? h(G.brl(item.price)) : 'Sob consulta'}</strong><p class="field-note">${h([item.store, item.color, item.plateEnd && `Placa final ${item.plateEnd}`].filter(Boolean).join(' · '))}</p><p class="field-note">${h([item.transmission, `${G.formatNumber.format(item.km)} km`].filter(Boolean).join(' · '))}</p>${budget ? `<p class="field-note">${h(G.brl(budget - item.price))} abaixo do orçamento</p>` : ''}</div>
+      <div><strong class="price">${item.price > 0 ? h(G.brl(item.price)) : 'Sob consulta'}</strong><p class="field-note">${h([item.store, item.color, item.plateEnd && `Placa final ${item.plateEnd}`].filter(Boolean).join(' · '))}</p><p class="field-note">${h([item.transmission, stockMileage(item) || 'Quilometragem a confirmar'].filter(Boolean).join(' · '))}</p>${budget ? `<p class="field-note">${h(G.brl(budget - item.price))} abaixo do orçamento</p>` : ''}</div>
       <div class="toolbar">${button('Usar na proposta', 'stock-proposal', { id: item.id, primary: true, disabled: item.status === 'Bloqueado' })}${profile.role === 'admin' ? button(item.id.startsWith('vw-report-') ? 'Editar fotos' : 'Editar', item.id.startsWith('vw-report-') ? 'stock-photos' : 'stock-dialog', { id: item.id }) : ''}</div></div></section>`);
     const pagination = !alternatives && pageCount > 1 ? `<div class="toolbar">${button('Página anterior', 'stock-page', { id: stockPage - 1, disabled: stockPage <= 1 })}<span class="field-note">Página ${stockPage} de ${pageCount}</span>${button('Próxima página', 'stock-page', { id: stockPage + 1, disabled: stockPage >= pageCount })}</div>` : '';
     return `<p class="field-note">${vehicles.length} veículo(s) encontrado(s).${alternatives ? ' Até três alternativas são exibidas.' : ''}</p><div class="tri-grid">${cards.join('')}</div>${pagination}`;
@@ -729,7 +733,7 @@
       ['Marca / modelo', item.vehicle],
       ['Ano / modelo', vehicle?.yearRange || vehicle?.year],
       ['Cor', vehicle?.color],
-      ['Quilometragem', G.clean(vehicle?.km) && `${G.formatNumber.format(vehicle.km)} km`],
+      ['Quilometragem', stockMileage(vehicle)],
       ['Câmbio', vehicle?.transmission],
       ['Final da placa', vehicle?.plateEnd],
       ['Loja', vehicle?.store],
