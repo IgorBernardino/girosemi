@@ -10,6 +10,15 @@
   const dialog = document.querySelector('#dialog');
   const proposalPrint = document.querySelector('#proposal-print');
   const storageKey = 'giro-seminovos-laboratorio-v1';
+  const profileKey = 'giro-seminovos-perfil-piloto';
+  const matrix = 'Comeri VW Matriz';
+  const profiles = [
+    { id: 'igor', name: 'Igor Bernardino', label: 'Desenvolvedor-admin', role: 'admin' },
+    { id: 'eduardo', name: 'Eduardo Maziero', label: 'Gerente Matriz', role: 'manager', store: matrix },
+    { id: 'teste1', name: 'Vendedor A', label: 'teste1', role: 'seller', store: matrix },
+    { id: 'teste2', name: 'Vendedor B', label: 'teste2', role: 'seller', store: matrix },
+    { id: 'teste3', name: 'Vendedor C', label: 'teste3', role: 'seller', store: matrix },
+  ];
   const today = G.dateKey();
   const currentMonth = today.slice(0, 7);
   const routes = {
@@ -19,6 +28,8 @@
   };
   let storageOK = true;
   let data = load();
+  let profile = loadProfile();
+  const profileWork = new Map();
   let draft = G.emptyProposal();
   let assessment = {};
   const fipeOptions = new Map();
@@ -29,9 +40,51 @@
   let stockPage = 1;
   let returnFilter = 'pending';
   let resultMonth = currentMonth;
-  let wa = { selected: '', message: '', customer: '', response: '', kind: '', lastKind: '', variant: -1, criterion: 'consumo', store: {}, competitor: {} };
+  let wa = emptyWhatsapp();
   let proposalDelivery;
   let timer;
+
+  function emptyWhatsapp() {
+    return { selected: '', message: '', customer: '', response: '', kind: '', lastKind: '', variant: -1, criterion: 'consumo', store: {}, competitor: {} };
+  }
+
+  function loadProfile() {
+    try {
+      const id = localStorage.getItem(profileKey);
+      return profiles.find((item) => item.id === id) ?? profiles[0];
+    } catch {
+      return profiles[0];
+    }
+  }
+
+  function changeProfile(id) {
+    const next = profiles.find((item) => item.id === id);
+    if (!next || next === profile) return;
+    profileWork.set(profile.id, { draft, assessment, wa });
+    profile = next;
+    const saved = profileWork.get(profile.id);
+    draft = saved?.draft ?? G.emptyProposal();
+    if (draft.id) {
+      const current = findProposal(draft.id);
+      if (!current) draft = G.emptyProposal();
+      else if (current.updated !== draft.updated) draft = { ...current };
+    }
+    assessment = saved?.assessment ?? {};
+    wa = saved?.wa ?? emptyWhatsapp();
+    proposalFilter = { query: '', status: '' };
+    returnFilter = 'pending';
+    if (dialog.open) dialog.close();
+    proposalDelivery = null;
+    proposalPrint.replaceChildren();
+    try {
+      localStorage.setItem(profileKey, profile.id);
+    } catch {
+      storageOK = false;
+    }
+    render();
+    document.querySelector('[name="activeProfile"]').focus();
+    notify(`Perfil de teste: ${profile.name}.`);
+  }
 
   function load() {
     try {
@@ -139,17 +192,36 @@
   }
 
   function sortedProposals() {
-    return [...data.proposals].sort((first, second) => (second.updated ?? '').localeCompare(first.updated ?? ''));
+    return [...visibleProposals()].sort((first, second) => (second.updated ?? '').localeCompare(first.updated ?? ''));
+  }
+
+  function visibleProposals() {
+    if (profile.role === 'admin') return data.proposals;
+    if (profile.role === 'seller') return data.proposals.filter((item) => item.ownerId === profile.id);
+    return data.proposals.filter((item) => proposalStore(item) === profile.store);
+  }
+
+  function proposalStore(item) {
+    return item.store || data.stock.find((vehicle) => vehicle.id === item.vehicleId)?.store;
+  }
+
+  function findProposal(id) {
+    return visibleProposals().find((item) => item.id === id);
+  }
+
+  function proposalOwner(item) {
+    const owner = profiles.find((entry) => entry.id === item.ownerId);
+    return owner ? `<small>${h(owner.name)}</small>` : '';
   }
 
   function pendingReturns() {
-    return data.proposals.filter((item) => item.status === 'open' && item.nextDate && !item.done)
+    return visibleProposals().filter((item) => item.status === 'open' && item.nextDate && !item.done)
       .sort((first, second) => `${first.nextDate} ${first.nextTime}`.localeCompare(`${second.nextDate} ${second.nextTime}`));
   }
 
   function proposalRows(list) {
     return list.map((item) => [
-      `<div class="person"><span class="avatar" aria-hidden="true">${h(initials(item.customer))}</span><div><strong>${h(item.customer)}</strong><small>${h(item.vehicle)}</small></div></div>`,
+      `<div class="person"><span class="avatar" aria-hidden="true">${h(initials(item.customer))}</span><div><strong>${h(item.customer)}</strong><small>${h(item.vehicle)}</small>${proposalOwner(item)}</div></div>`,
       `${h(G.brl(item.price))}<small>${h(item.kind)}</small>`,
       statusTag(item.status),
       button('Abrir', 'open-proposal', { id: item.id, small: true }),
@@ -157,9 +229,9 @@
   }
 
   function showHome() {
-    const active = data.proposals.filter((item) => item.status === 'open').length;
+    const active = visibleProposals().filter((item) => item.status === 'open').length;
     const allReturns = pendingReturns();
-    const monthly = G.monthly(data.proposals, currentMonth);
+    const monthly = G.monthly(visibleProposals(), currentMonth);
     return heading('Visão geral', `Acompanhe as negociações de ${monthLabel(currentMonth)}.`, button('+ Nova proposta', 'new-proposal', { primary: true })) +
       `<div class="stat-grid">
         ${stat('▤', 'Propostas abertas', active, 'Em negociação')}
@@ -197,7 +269,7 @@
   }
 
   function showEvaluation() {
-    return heading('Avaliação da troca', 'Calcule o teto de compra, o preço de anúncio e a margem estimada.', link('Regras da loja', '#regras')) +
+    return heading('Avaliação da troca', 'Calcule o teto de compra, o preço de anúncio e a margem estimada.', profile.role === 'admin' ? link('Regras da loja', '#regras') : '') +
       `<div class="grid"><section class="card"><div class="card-head"><div><h2>Veículo recebido</h2><p>Busque o valor FIPE ou preencha os dados manualmente.</p></div></div>
         <form id="evaluation-form" class="card-body stack">
           <div class="fields four" id="evaluation-catalog">${catalogFields('ev-', assessment)}</div>
@@ -281,7 +353,7 @@
       ${illustrativePhoto ? `<div><div class="toolbar">${tag('Foto ilustrativa', 'amber')}<span class="field-note">Ano, versão e cor podem variar.</span></div>
         <p class="field-note">${photoCredit(vehicle.illustration)}</p></div>` : ''}
       ${vehicle.status ? `<p class="notice">Situação no relatório: ${h(vehicle.status)}. Confirme a disponibilidade com a loja.</p>` : ''}
-      <div class="toolbar">${album ? link('Mais fotos', album, true, true) : button('Mais fotos', '', { disabled: true })}${button('Editar links das fotos', 'stock-photos', { id: vehicle.id, small: true })}</div>
+      <div class="toolbar">${album ? link('Mais fotos', album, true, true) : button('Mais fotos', '', { disabled: true })}${profile.role === 'admin' ? button('Editar links das fotos', 'stock-photos', { id: vehicle.id, small: true }) : ''}</div>
       ${album ? '' : '<p class="field-note">Álbum ainda não vinculado a esta unidade.</p>'}</div>`;
   }
 
@@ -368,7 +440,7 @@
 
   function showReturns() {
     const pending = pendingReturns();
-    const all = [...pending, ...data.proposals.filter((item) => item.status === 'open' && item.nextDate && item.done)];
+    const all = [...pending, ...visibleProposals().filter((item) => item.status === 'open' && item.nextDate && item.done)];
     const filters = { pending: (item) => !item.done, late: (item) => !item.done && item.nextDate < today, today: (item) => !item.done && item.nextDate === today, future: (item) => !item.done && item.nextDate > today, done: (item) => item.done };
     const rows = all.filter(filters[returnFilter]).map((item) => [
       `<strong>${h(item.customer)}</strong><small>${h(item.vehicle)}</small>`, h(item.nextAction || 'Retomar negociação'),
@@ -395,21 +467,21 @@
     if (!visible.length) return `<div class="card">${empty('Nenhum veículo encontrado. Ajuste os filtros ou cadastre um veículo.')}</div>`;
     const cards = visible.map((item) => `<section class="card stock-item"><div class="card-head"><div>${item.status ? tag(item.status, 'amber') : ''}<h2>${h(G.shortName(item))}</h2><p>${h([item.version, item.yearRange || item.year].filter(Boolean).join(' · '))}</p></div></div><div class="card-body stack">
       <div><strong class="price">${item.price > 0 ? h(G.brl(item.price)) : 'Sob consulta'}</strong><p class="field-note">${h([item.store, item.color, item.plateEnd && `Placa final ${item.plateEnd}`].filter(Boolean).join(' · '))}</p><p class="field-note">${h([item.transmission, `${G.formatNumber.format(item.km)} km`].filter(Boolean).join(' · '))}</p>${budget ? `<p class="field-note">${h(G.brl(budget - item.price))} abaixo do orçamento</p>` : ''}</div>
-      <div class="toolbar">${button('Usar na proposta', 'stock-proposal', { id: item.id, primary: true, disabled: item.status === 'Bloqueado' })}${button(item.id.startsWith('vw-report-') ? 'Editar fotos' : 'Editar', item.id.startsWith('vw-report-') ? 'stock-photos' : 'stock-dialog', { id: item.id })}</div></div></section>`);
+      <div class="toolbar">${button('Usar na proposta', 'stock-proposal', { id: item.id, primary: true, disabled: item.status === 'Bloqueado' })}${profile.role === 'admin' ? button(item.id.startsWith('vw-report-') ? 'Editar fotos' : 'Editar', item.id.startsWith('vw-report-') ? 'stock-photos' : 'stock-dialog', { id: item.id }) : ''}</div></div></section>`);
     const pagination = !alternatives && pageCount > 1 ? `<div class="toolbar">${button('Página anterior', 'stock-page', { id: stockPage - 1, disabled: stockPage <= 1 })}<span class="field-note">Página ${stockPage} de ${pageCount}</span>${button('Próxima página', 'stock-page', { id: stockPage + 1, disabled: stockPage >= pageCount })}</div>` : '';
     return `<p class="field-note">${vehicles.length} veículo(s) encontrado(s).${alternatives ? ' Até três alternativas são exibidas.' : ''}</p><div class="tri-grid">${cards.join('')}</div>${pagination}`;
   }
 
   function showStock() {
-    return heading('Estoque', inventory.date ? `COMERI VW · Relatório de ${G.dateLabel(inventory.date)}` : "Veículos de demonstração para testar propostas e fotos.", button('+ Cadastrar veículo', 'stock-dialog', { primary: true })) +
+    return heading('Estoque', inventory.date ? `COMERI VW · Relatório de ${G.dateLabel(inventory.date)}` : "Veículos de demonstração para testar propostas e fotos.", profile.role === 'admin' ? button('+ Cadastrar veículo', 'stock-dialog', { primary: true }) : '') +
       `<div class="stack">${card('Buscar no estoque', `<div class="fields four" id="stock-filters">${field('Modelo ou final da placa', 'query', stockFilter.query, { type: 'search', placeholder: 'Exemplo: Polo ou 6G32' })}${select('Unidade', 'store', stockFilter.store, inventory.stores, { first: 'Todas' })}${amount('Orçamento máximo (R$)', 'budget', stockFilter.budget)}${select('Câmbio', 'transmission', stockFilter.transmission, ['Manual', 'Automático'], { first: 'Todos' })}${select('Categoria', 'type', stockFilter.type, ['Hatch', 'SUV', 'Sedã', 'Picape', 'Moto', 'Outro'], { first: 'Todas' })}<div class="toolbar">${button('Limpar filtros', 'clear-stock')}</div></div>`)}
       <div class="stack" id="stock-results">${stockResults()}</div></div>`;
   }
 
   function showResults() {
-    const result = G.monthly(data.proposals, resultMonth);
+    const result = G.monthly(visibleProposals(), resultMonth);
     const rows = [...result.closed].sort((first, second) => second.closedDate.localeCompare(first.closedDate)).map((item) => [
-      `<strong>${h(item.customer)}</strong><small>${h(item.vehicle)}</small>`, h(G.dateLabel(item.closedDate)), statusTag(item.status),
+      `<strong>${h(item.customer)}</strong><small>${h(item.vehicle)}</small>${proposalOwner(item)}`, h(G.dateLabel(item.closedDate)), statusTag(item.status),
       item.status === 'won' ? `${h(G.brl(item.finalValue ?? item.price))}<small>${h(item.finalKind || item.kind)}</small>` : h(item.lossReason || '—'),
       item.status === 'won' && G.hasTrade(item.finalKind || item.kind) ? `${h(G.brl(item.finalTrade))}<small>${h(item.plate || '—')}</small>` : '—',
       item.status === 'won' ? button('Editar venda', 'sale-dialog', { id: item.id, small: true }) : button('Abrir', 'open-proposal', { id: item.id, small: true }),
@@ -439,10 +511,10 @@
 
   const roadmap = [
     ['Precificação e FIPE', 'Validar com a loja', 'amber', 'A avaliação de troca pode consultar a FipeAPI e registrar o código, o mês e a origem da referência.', 'Compare o teto de compra, os custos e a margem calculada com avaliações já aprovadas pela Comeri.'],
-    ['Equipe e dados entre computadores', 'Prioridade para a operação', 'violet', 'Neste piloto, propostas, estoque e resultados ficam no navegador. Para uso comercial, a mesma negociação precisa aparecer para os usuários autorizados em outro dispositivo.', 'Defina perfis de vendedor e gerente, histórico de alterações e acesso aos registros por loja.'],
+    ['Equipe e dados entre computadores', 'Prioridade para a operação', 'violet', 'Os perfis do piloto simulam as visões de administrador, gerente e vendedor. Os registros ficam no navegador.', 'Implante login, permissões no servidor e histórico de alterações para compartilhar dados entre dispositivos.'],
     ['IA para responder objeções', 'Integração pendente', 'amber', 'Teste os modelos disponíveis na aba WhatsApp. A versão com IA deve interpretar a pergunta e a proposta atual, sugerir uma resposta editável e manter as condições aprovadas.', 'Use as respostas revisadas pelos vendedores para testar a qualidade antes de liberar para a equipe.'],
     ['Estoque e CRM', 'Integração futura', 'neutral', inventory.date ? 'O estoque foi carregado de um relatório da COMERI VW. Confirme a disponibilidade com a loja.' : 'Esta versão usa estoque fictício para testar o fluxo comercial.', 'Valide as possibilidades de integração com DealerNet e Syonet para evitar digitação duplicada.'],
-    ['Resultados e gestão de margem', 'Evolução gerencial', 'neutral', 'O painel já registra valor vendido, conversão e dados da troca. Para comparar desempenho, falta vincular o vendedor e calcular a margem final a partir dos custos reais.', 'O piloto pode medir tempo de preparo de propostas, conversão e margem por carro.'],
+    ['Resultados e gestão de margem', 'Evolução gerencial', 'neutral', 'O painel já registra valor vendido, conversão e responsável pelas novas propostas.', 'Valide o cálculo da margem final a partir dos custos reais.'],
     ['Assinatura para outras lojas', 'Após o piloto interno', 'neutral', 'O produto comercial precisa de cadastro de concessionárias, isolamento dos dados por loja e gestão de planos.', 'Use os resultados do piloto da Comeri para definir a oferta e a cobrança.'],
   ];
 
@@ -456,19 +528,23 @@
 
   function route() {
     const key = window.location.hash.slice(1);
-    return Object.hasOwn(views, key) ? key : 'inicio';
+    return Object.hasOwn(views, key) && (key !== 'regras' || profile.role === 'admin') ? key : 'inicio';
   }
 
   function render() {
     const page = route();
-    const navigation = Object.entries(routes).map(([key, [label, glyph]]) => `<a class="nav-link${key === 'melhorias' ? ' menu-end' : ''}" href="#${key}"${key === page ? ' aria-current="page"' : ''}>${icon(glyph)}${h(label)}</a>`).join('');
+    const navigation = Object.entries(routes).filter(([key]) => key !== 'regras' || profile.role === 'admin')
+      .map(([key, [label, glyph]]) => `<a class="nav-link${key === 'melhorias' ? ' menu-end' : ''}" href="#${key}"${key === page ? ' aria-current="page"' : ''}>${icon(glyph)}${h(label)}</a>`).join('');
     document.title = `${routes[page][0]} | Giro Seminovos`;
     app.innerHTML = `<div class="shell"><aside class="sidebar">
       <div class="brand"><div class="brand-mark" aria-hidden="true">G</div><div><strong>Giro Seminovos</strong><small>Comeri</small></div></div>
       <nav class="menu" aria-label="Módulos do Giro">${navigation}</nav>
       <div class="sidebar-end"><span class="avatar" aria-hidden="true">CO</span><div><strong>Piloto Comeri</strong><small>Dados deste navegador</small></div></div>
     </aside><main class="main" id="workspace" tabindex="-1">
-      <header class="topbar"><div class="topbar-path">Comeri <span class="crumb" aria-hidden="true">/</span> <strong>${h(routes[page][0])}</strong></div>${tag(storageOK ? 'Modo demonstração' : 'Salvamento indisponível', storageOK ? 'violet' : 'red')}</header>
+      <header class="topbar"><div class="topbar-path">Comeri <span class="crumb" aria-hidden="true">/</span> <strong>${h(routes[page][0])}</strong></div>
+        <div class="topbar-profile">${select('Perfil de teste', 'activeProfile', profile.id, profiles.map((item) => [item.id, `${item.name} · ${item.label}`]))}
+          <p class="field-note">${storageOK ? 'Dados de teste neste navegador' : 'Salvamento indisponível'}</p>
+        </div></header>
       <div class="content">${views[page]()}</div></main></div>`;
   }
 
@@ -491,7 +567,7 @@
   }
 
   function openProposal(id) {
-    const proposal = data.proposals.find((item) => item.id === id);
+    const proposal = findProposal(id);
     if (!proposal) return;
     draft = { ...proposal };
     go('propostas');
@@ -693,7 +769,7 @@
   }
 
   function saleDialog(id) {
-    const proposal = data.proposals.find((item) => item.id === id);
+    const proposal = findProposal(id);
     if (!proposal) return;
     const closed = proposal.status === 'won';
     const kind = closed ? proposal.finalKind || proposal.kind : proposal.kind;
@@ -712,7 +788,7 @@
   }
 
   function lossDialog(id) {
-    const proposal = data.proposals.find((item) => item.id === id);
+    const proposal = findProposal(id);
     if (!proposal) return;
     showDialog('Registrar venda não realizada', 'loss', 'Encerrar negociação', `
       <p>${h(proposal.customer)} · ${h(proposal.vehicle)}</p><div class="fields">
@@ -898,7 +974,7 @@
 
   function saveProposal(form, intent) {
     const fields = formValues(form);
-    const previous = data.proposals.find((item) => item.id === draft.id);
+    const previous = findProposal(draft.id);
     const copy = intent === 'copy';
     const item = { ...draft, ...fields, updated: new Date().toISOString() };
     if (!G.hasTrade(item.kind)) Object.assign(item, { trade: '', payoff: '' });
@@ -910,7 +986,10 @@
       return showProposalDocument(item);
     }
     if (!previous || copy) {
-      Object.assign(item, { id: uuid(), created: today, status: 'open', done: false, closedDate: '', finalValue: '', finalKind: '', finalTrade: '', plate: '', lossReason: '' });
+      Object.assign(item, {
+        id: uuid(), ownerId: profile.id, store: profile.store || proposalStore(item) || matrix,
+        created: today, status: 'open', done: false, closedDate: '', finalValue: '', finalKind: '', finalTrade: '', plate: '', lossReason: '',
+      });
       data.proposals.unshift(item);
     } else {
       if (['nextDate', 'nextTime', 'nextAction'].some((fieldName) => G.clean(item[fieldName]) !== G.clean(previous[fieldName]))) item.done = false;
@@ -944,24 +1023,26 @@
   function saveDialog(form) {
     const fields = formValues(form);
     const { form: action, id } = form.dataset;
+    if (profile.role !== 'admin' && ['stock', 'stock-photos', 'exception', 'remove-rule', 'replace-rules'].includes(action)) return;
     if ((action === 'stock' || action === 'stock-photos') && ['photoUrl', 'albumUrl'].some((key) => fields[key] && !safePhotoLink(fields[key]))) {
       return formError(form, 'Use links válidos que comecem com https://.');
     }
     let message = '';
     if (action === 'sale' || action === 'loss' || action === 'reopen') {
-      const proposal = data.proposals.find((item) => item.id === id);
+      const proposal = findProposal(id);
       if (!proposal) return;
       if (action === 'sale') {
         const trade = G.hasTrade(fields.finalKind);
-        Object.assign(proposal, { ...fields, status: 'won', updated: today, finalTrade: trade ? Number(fields.finalTrade) : '', plate: trade ? fields.plate.replace('-', '').toUpperCase() : '', lossReason: '' });
+        Object.assign(proposal, { ...fields, status: 'won', finalTrade: trade ? Number(fields.finalTrade) : '', plate: trade ? fields.plate.replace('-', '').toUpperCase() : '', lossReason: '' });
         message = 'Venda realizada registrada.';
       } else if (action === 'loss') {
-        Object.assign(proposal, { ...fields, status: 'lost', updated: today, finalValue: '', finalKind: '', finalTrade: '', plate: '' });
+        Object.assign(proposal, { ...fields, status: 'lost', finalValue: '', finalKind: '', finalTrade: '', plate: '' });
         message = 'Encerramento registrado.';
       } else {
-        Object.assign(proposal, { status: 'open', updated: today, closedDate: '', finalValue: '', finalKind: '', finalTrade: '', plate: '', lossReason: '' });
+        Object.assign(proposal, { status: 'open', closedDate: '', finalValue: '', finalKind: '', finalTrade: '', plate: '', lossReason: '' });
         message = 'Negociação reaberta.';
       }
+      proposal.updated = new Date().toISOString();
       if (draft.id === id) draft = { ...proposal };
     } else if (action === 'stock-photos') {
       const vehicle = comeriStock().find((item) => item.id === id);
@@ -1033,7 +1114,7 @@
   }
 
   function generateMessage() {
-    const proposal = data.proposals.find((item) => item.id === wa.selected);
+    const proposal = findProposal(wa.selected);
     if (!proposal) return notify('Selecione uma proposta salva.');
     wa.message = G.proposalMessage(proposal);
     document.querySelector('#wa-message [name="message"]').value = wa.message;
@@ -1074,7 +1155,7 @@
 
   function openWhatsapp() {
     if (!G.clean(wa.message)) return notify('Escreva ou gere a mensagem antes de abrir o WhatsApp.');
-    const proposal = data.proposals.find((item) => item.id === wa.selected);
+    const proposal = findProposal(wa.selected);
     openWhatsappConversation(proposal?.phone, wa.message);
   }
 
@@ -1185,7 +1266,9 @@
 
   app.addEventListener('change', (event) => {
     const input = event.target;
-    if (input.name === 'kind' && input.closest('#proposal-form')) {
+    if (input.name === 'activeProfile') {
+      changeProfile(input.value);
+    } else if (input.name === 'kind' && input.closest('#proposal-form')) {
       refresh('financial-fields', financialFields);
     } else if (input.name === 'returnFilter') {
       returnFilter = input.value;
@@ -1195,7 +1278,7 @@
       resultMonth = input.value;
       render();
       document.querySelector('[name="resultMonth"]')?.focus();
-    } else if (input.id === 'import-rules') {
+    } else if (input.id === 'import-rules' && profile.role === 'admin') {
       importRules(input.files[0]);
       input.value = '';
     }
@@ -1243,19 +1326,22 @@
     },
     'copy-delivery-message': () => copyValue(deliveryMessage(), '#dialog [name="deliveryMessage"]'),
     'whatsapp-proposal-pdf': () => {
-      const item = data.proposals.find((proposal) => proposal.id === wa.selected);
+      const item = findProposal(wa.selected);
       if (item) showProposalDocument(item, wa.message);
     },
     'generate-message': generateMessage, 'objection-response': generateResponse, 'open-whatsapp': openWhatsapp,
     'copy-message': () => copyValue(wa.message, '#wa-message [name="message"]'),
     'copy-response': () => copyValue(wa.response, '#wa-response [name="response"]'),
     'rule-remove': (id) => showDialog('Remover exceção', 'remove-rule', 'Remover', '<p>A avaliação passará a usar a regra geral ou outra exceção aplicável.</p>', id),
-    'reopen-proposal': (id) => showDialog('Reabrir negociação', 'reopen', 'Reabrir', '<p>A negociação voltará a aparecer como aberta nos relatórios.</p>', id),
+    'reopen-proposal': (id) => {
+      if (findProposal(id)) showDialog('Reabrir negociação', 'reopen', 'Reabrir', '<p>A negociação voltará a aparecer como aberta nos relatórios.</p>', id);
+    },
     'toggle-return': (id) => {
-      const proposal = data.proposals.find((item) => item.id === id);
+      const proposal = findProposal(id);
       if (!proposal) return;
       proposal.done = !proposal.done;
-      if (draft.id === id) draft.done = proposal.done;
+      proposal.updated = new Date().toISOString();
+      if (draft.id === id) Object.assign(draft, { done: proposal.done, updated: proposal.updated });
       persist(proposal.done ? 'Retorno concluído.' : 'Retorno reaberto.');
       render();
     },
@@ -1276,6 +1362,8 @@
     },
   };
 
+  const adminActions = new Set(['stock-dialog', 'stock-photos', 'rule-dialog', 'rule-remove', 'export-rules']);
+
   document.addEventListener('click', (event) => {
     if (event.target.closest('.skip')) {
       event.preventDefault();
@@ -1283,7 +1371,10 @@
       return;
     }
     const target = event.target.closest('[data-action]');
-    if (target) actions[target.dataset.action]?.(target.dataset.id);
+    if (!target) return;
+    const { action, id } = target.dataset;
+    if (adminActions.has(action) && profile.role !== 'admin') return;
+    actions[action]?.(id);
   });
 
   document.addEventListener('submit', (event) => {
@@ -1291,6 +1382,7 @@
     event.preventDefault();
     if (form.id === 'proposal-form') saveProposal(form, event.submitter?.value);
     else if (form.id === 'rules-form') {
+      if (profile.role !== 'admin') return;
       data.rules = storeRules(formValues(form));
       persist('Regra geral salva.');
       render();

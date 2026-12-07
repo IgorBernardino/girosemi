@@ -53,6 +53,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .topbar { min-height: 4rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .7rem; padding: .8rem clamp(1rem, 3.2vw, 2.6rem); border-bottom: 1px solid var(--line); background: var(--paper); }
 .topbar-path { display: flex; align-items: center; gap: .6rem; color: var(--muted); font-size: .87rem; }
 .topbar-path strong { color: var(--ink); }
+.topbar-profile { width: min(100%, 20rem); }
+.topbar-profile .field { gap: .15rem; }
+.topbar-profile .field > span, .topbar-profile .field-note { font-size: .75rem; }
+.topbar-profile select { min-height: 2rem; font-size: .88rem; }
 .crumb { color: #8a95a8; }
 .content { max-width: 96rem; margin: 0 auto; padding: clamp(1rem, 3vw, 2.55rem); }
 .page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
