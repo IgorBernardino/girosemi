@@ -128,6 +128,7 @@ select { appearance: none; padding-right: 1.7rem; background-image: linear-gradi
 .summary div { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; border-top: 1px solid var(--line); padding: .57rem 0; }
 .summary dt { color: var(--muted); font-size: .89rem; }
 .summary dd { margin: 0; font-weight: 700; white-space: nowrap; }
+.autoavaliar-details .summary dd { white-space: normal; text-align: right; overflow-wrap: anywhere; }
 .summary div.highlight { border-top: 0; background: #eeebff; border-radius: .58rem; padding: .65rem; margin-top: .32rem; }
 .summary .highlight dt, .summary .highlight dd { color: #4231a1; }
 .summary .highlight dd { font-size: 1.2rem; letter-spacing: -.03em; }
