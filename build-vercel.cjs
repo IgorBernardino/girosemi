@@ -10,7 +10,7 @@ if (process.env.VERCEL_ENV === 'production' && (!process.env.GIRO_AUTH || !proce
 }
 mkdirSync(output, { recursive: true });
 rmSync(path.join(output, 'inventory.js'), { force: true });
-for (const file of ['styles.css', 'model.js', 'profiles.js', 'inventory-demo.js', 'proposal-pdf.js', 'app.js', 'logo-grupo-comeri.png']) {
+for (const file of ['styles.css', 'model.js', 'profiles.js', 'ai-scenarios.js', 'inventory-demo.js', 'proposal-pdf.js', 'app.js', 'logo-grupo-comeri.png']) {
   copyFileSync(path.join(__dirname, file), path.join(output, file));
 }
 copyFileSync(require.resolve('jspdf/dist/jspdf.umd.min.js'), path.join(output, 'jspdf.umd.min.js'));

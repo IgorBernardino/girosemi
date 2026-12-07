@@ -45,7 +45,7 @@ function sign(value) {
   return createHmac('sha256', authConfig().sessionKey).update(value).digest();
 }
 
-function currentProfile(cookie) {
+export function currentProfile(cookie) {
   const token = (cookie || '').split(';').map((part) => part.trim()).find((part) => part.startsWith(`${cookieName}=`));
   const match = /^([a-z0-9]+)\.(\d{10})\.([a-zA-Z0-9_-]{43})$/.exec(token?.slice(cookieName.length + 1) ?? '');
   if (!match) return null;
@@ -60,10 +60,14 @@ function sessionCookie(value, maxAge) {
   return `${cookieName}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`;
 }
 
-function json(res, status, body) {
+export function json(res, status, body) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.end(JSON.stringify(body));
+}
+
+export function sameOrigin(req) {
+  return req.headers.origin === `https://${req.headers.host}`;
 }
 
 function registerAttempt(req) {
@@ -86,7 +90,7 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'GET, POST, DELETE');
     return json(res, 405, { error: 'Método indisponível.' });
   }
-  if (req.method !== 'GET' && req.headers.origin !== `https://${req.headers.host}`) {
+  if (req.method !== 'GET' && !sameOrigin(req)) {
     return json(res, 403, { error: 'Origem inválida.' });
   }
   if (req.method === 'DELETE') {

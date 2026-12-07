@@ -14,6 +14,7 @@
   const storageKey = 'giro-seminovos-laboratorio-v1';
   const profileKey = 'giro-seminovos-perfil-piloto';
   const { matrix, profiles } = window.GiroProfiles;
+  const { scenarios: aiScenarios, canTestAi } = window.GiroAiDemo;
   const today = G.dateKey();
   const currentMonth = today.slice(0, 7);
   const routes = {
@@ -493,6 +494,19 @@
     return `<div class="stack"><h3>${h(title)}</h3><div class="fields" id="${prefix}catalog">${catalogFields(prefix, store)}</div></div>`;
   }
 
+  function showAiTest() {
+    if (!serverLogin || !canTestAi(profile.id)) return '';
+    const sample = aiScenarios.parcela;
+    return card('Teste de IA', `<form id="wa-ai-test" class="stack">
+      ${select('Cenário fictício', 'scenario', 'parcela', Object.entries(aiScenarios).map(([id, item]) => [id, item.label]))}
+      <div class="notice"><p data-ai-context>${h(sample.context)}</p><p class="section-line" data-ai-message>${h(sample.message)}</p></div>
+      <div class="toolbar"><button type="submit" class="button primary">Sugerir com IA</button></div>
+      <p class="field-note" role="status" hidden></p>
+      <p class="notice error" role="alert" hidden></p>
+      ${textarea('Sugestão de teste', 'suggestion', '', 'A resposta do Gemini aparecerá aqui para revisão.', 'maxlength="1500"')}
+    </form>`, { description: 'O Gemini recebe apenas o cenário fictício escolhido. Revise e edite a resposta aqui.' });
+  }
+
   function showWhatsapp() {
     const proposals = sortedProposals().map((item) => [item.id, `${item.customer} · ${item.vehicle}`]);
     return heading('WhatsApp', 'Prepare a proposta e revise a resposta antes de falar com o cliente.') +
@@ -511,7 +525,7 @@
           <p class="field-note" id="reply-example"${wa.lastKind ? '' : ' hidden'}>${h(replyExample())}</p>
           <div class="toolbar">${button('Copiar resposta', 'copy-response')}${button('Usar na mensagem de WhatsApp', 'use-response')}</div>
         </div>`, { description: `${replyCount} respostas editáveis em ${objectionTypes.length} categorias. Clique novamente para trocar a sugestão.` })}
-      </div>
+      </div>${showAiTest()}
       ${card('Comparar com o concorrente', `<div class="stack" id="wa-compare">
         <div class="grid equal">${compareGroup('Veículo da loja', 'store-', wa.store)}${compareGroup('Veículo concorrente', 'competitor-', wa.competitor)}</div>
         <div class="toolbar section-line">${select('Critério', 'criterion', wa.criterion, [['consumo', 'Consumo'], ['segurança', 'Segurança'], ['espaço', 'Espaço'], ['equipamentos', 'Equipamentos'], ['desempenho', 'Desempenho']])}${button('Buscar comparativo no Google', 'compare', { primary: true })}</div>
@@ -601,7 +615,7 @@
   const roadmap = [
     ['Precificação e FIPE', 'Validar com a loja', 'amber', 'A avaliação de troca pode consultar a FipeAPI e registrar o código, o mês e a origem da referência.', 'Compare o teto de compra, os custos e a margem calculada com avaliações já aprovadas pela Comeri.'],
     ['Equipe e dados entre computadores', 'Prioridade para a operação', 'violet', 'Os perfis do piloto simulam as visões de administrador, gerente e vendedor. Os registros ficam no navegador.', 'Implante login, permissões no servidor e histórico de alterações para compartilhar dados entre dispositivos.'],
-    ['IA para responder objeções', 'Integração pendente', 'amber', 'Teste os modelos disponíveis na aba WhatsApp. A versão com IA deve interpretar a pergunta e a proposta atual, sugerir uma resposta editável e manter as condições aprovadas.', 'Use as respostas revisadas pelos vendedores para testar a qualidade antes de liberar para a equipe.'],
+    ['IA para responder objeções', 'Teste com dados fictícios', 'violet', 'Os três perfis de vendedor podem gerar uma sugestão com o Gemini na aba WhatsApp e revisar o texto.', 'Compare as sugestões com as respostas padrão antes de usar IA com conversas de clientes.'],
     ['Estoque e CRM', 'Integração futura', 'neutral', inventory.date ? 'O estoque foi carregado de um relatório da COMERI VW. Confirme a disponibilidade com a loja.' : 'Esta versão usa estoque fictício para testar o fluxo comercial.', 'Valide as possibilidades de integração com DealerNet e Syonet para evitar digitação duplicada.'],
     ['Resultados e gestão de margem', 'Evolução gerencial', 'neutral', 'O painel já registra valor vendido, conversão e responsável pelas novas propostas.', 'Valide o cálculo da margem final a partir dos custos reais.'],
     ['Assinatura para outras lojas', 'Após o piloto interno', 'neutral', 'O produto comercial precisa de cadastro de concessionárias, isolamento dos dados por loja e gestão de planos.', 'Use os resultados do piloto da Comeri para definir a oferta e a cobrança.'],
@@ -1227,6 +1241,37 @@
     notify(replyExample());
   }
 
+  async function generateAiTest(form) {
+    const { scenario, suggestion } = form.elements;
+    const submit = form.querySelector('[type="submit"]');
+    const status = form.querySelector('[role="status"]');
+    const error = form.querySelector('[role="alert"]');
+    scenario.disabled = submit.disabled = suggestion.readOnly = true;
+    status.textContent = 'Gerando sugestão…';
+    status.hidden = false;
+    error.hidden = true;
+    try {
+      const response = await fetch('/api/ai-suggestion', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenario: scenario.value }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        status.hidden = true;
+        return formError(form, result.error || 'Não foi possível gerar a sugestão.');
+      }
+      suggestion.value = result.suggestion;
+      status.textContent = 'Sugestão do Gemini pronta para revisão.';
+    } catch {
+      status.hidden = true;
+      formError(form, 'Não foi possível gerar a sugestão. Tente novamente.');
+    } finally {
+      scenario.disabled = submit.disabled = suggestion.readOnly = false;
+    }
+  }
+
   function replyExample() {
     return wa.lastKind ? `${wa.lastKind} · Variação ${wa.variant + 1} de ${G.replies[wa.lastKind].length}` : '';
   }
@@ -1358,6 +1403,17 @@
 
   app.addEventListener('change', (event) => {
     const input = event.target;
+    const aiTest = input.closest('#wa-ai-test');
+    if (aiTest && input.name === 'scenario') {
+      const sample = aiScenarios[input.value];
+      if (!sample) return;
+      aiTest.querySelector('[data-ai-context]').textContent = sample.context;
+      aiTest.querySelector('[data-ai-message]').textContent = sample.message;
+      aiTest.querySelector('[role="status"]').hidden = true;
+      aiTest.querySelector('[role="alert"]').hidden = true;
+      aiTest.elements.suggestion.value = '';
+      return;
+    }
     if (input.name === 'activeProfile') {
       changeProfile(input.value);
     } else if (input.name === 'kind' && input.closest('#proposal-form')) {
@@ -1475,6 +1531,7 @@
     event.preventDefault();
     if (form.id === 'login-form' && serverLogin) return login(form);
     if (!profile) return;
+    if (form.id === 'wa-ai-test' && serverLogin && canTestAi(profile.id)) return generateAiTest(form);
     if (form.id === 'proposal-form') saveProposal(form, event.submitter?.value);
     else if (form.id === 'rules-form') {
       if (profile.role !== 'admin') return;
