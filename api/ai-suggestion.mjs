@@ -1,8 +1,9 @@
 import demo from '../ai-scenarios.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { currentProfile, json, sameOrigin } from './session.mjs';
 
 const { canTestAi, scenarios } = demo;
-const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent';
+const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 const generating = new Set();
 
 export default async function handler(req, res) {
@@ -38,7 +39,7 @@ export default async function handler(req, res) {
   generating.add(session.profileId);
   try {
     const { context, message } = scenarios[input.scenario];
-    const response = await fetch(endpoint, {
+    const request = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       signal: AbortSignal.timeout(12000),
@@ -47,11 +48,20 @@ export default async function handler(req, res) {
         contents: [{ role: 'user', parts: [{ text: `Contexto fictício: ${context}\nMensagem fictícia do cliente: ${message}` }] }],
         generationConfig: { maxOutputTokens: 384, thinkingConfig: { thinkingLevel: 'MINIMAL' } },
       }),
-    });
+    };
+    let response = await fetch(endpoint, request);
+    if (response.status === 503) {
+      await response.body?.cancel();
+      await delay(750, undefined, { signal: request.signal });
+      response = await fetch(endpoint, request);
+    }
     if (response.status === 429) return json(res, 429, { error: 'O limite do Gemini foi atingido. Tente mais tarde.' });
     if (!response.ok) {
       console.warn('Falha na resposta do Gemini', response.status);
-      return json(res, 502, { error: 'O Gemini não aceitou a consulta. Confira a chave e a disponibilidade do modelo.' });
+      if (response.status === 503) {
+        return json(res, 503, { error: 'O Gemini está temporariamente indisponível. Tente novamente em alguns instantes.' });
+      }
+      return json(res, 502, { error: 'O Gemini não aceitou a consulta. Informe a equipe responsável pelo Giro.' });
     }
 
     const result = await response.json();
