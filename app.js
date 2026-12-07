@@ -656,7 +656,6 @@
     app.innerHTML = `<div class="shell"><aside class="sidebar">
       <div class="brand"><div class="brand-mark" aria-hidden="true">G</div><div><strong>Giro Seminovos</strong><small>Comeri</small></div></div>
       <nav class="menu" aria-label="Módulos do Giro">${navigation}</nav>
-      <div class="sidebar-end"><span class="avatar" aria-hidden="true">CO</span><div><strong>Piloto Comeri</strong><small>Dados deste navegador</small></div></div>
     </aside><main class="main" id="workspace" tabindex="-1">
       <header class="topbar"><div class="topbar-path">Comeri <span class="crumb" aria-hidden="true">/</span> <strong>${h(routes[page][0])}</strong></div>
         <div class="topbar-profile">${serverLogin
