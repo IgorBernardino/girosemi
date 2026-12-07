@@ -21,6 +21,9 @@
   let data = load();
   let draft = G.emptyProposal();
   let assessment = {};
+  const fipeOptions = new Map();
+  const fipeApi = 'https://fipe.parallelum.com.br/api/v2/cars';
+  const fipeSource = 'FipeAPI (Parallelum)';
   let proposalFilter = { query: '', status: '' };
   let stockFilter = { query: '', store: '', budget: '', transmission: '', type: '' };
   let stockPage = 1;
@@ -195,7 +198,7 @@
 
   function showEvaluation() {
     return heading('Avaliação da troca', 'Calcule o teto de compra, o preço de anúncio e a margem estimada.', link('Regras da loja', '#regras')) +
-      `<div class="grid"><section class="card"><div class="card-head"><div><h2>Veículo recebido</h2><p>Escolha no catálogo de exemplo ou digite os dados do veículo.</p></div></div>
+      `<div class="grid"><section class="card"><div class="card-head"><div><h2>Veículo recebido</h2><p>Busque o valor FIPE ou preencha os dados manualmente.</p></div></div>
         <form id="evaluation-form" class="card-body stack">
           <div class="fields four" id="evaluation-catalog">${catalogFields('ev-', assessment)}</div>
           <div class="fields">
@@ -204,8 +207,8 @@
             ${field('Mês de referência', 'fipeMonth', assessment.fipeMonth ?? currentMonth, { type: 'month' })}
             ${field('Fonte do valor', 'fipeSource', assessment.fipeSource, { placeholder: 'Exemplo: consulta FIPE' })}
           </div>
-          <div class="toolbar">${button('Usar valor de exemplo', 'sample-fipe')}${link('Consultar FIPE oficial', 'https://veiculos.fipe.org.br/', false, true)}</div>
-          <p class="notice">Consulta manual neste piloto. Valores do catálogo são simulados.</p>
+          <div class="toolbar">${button('Buscar valor FIPE', 'lookup-fipe', { primary: true })}${link('Consultar FIPE oficial', 'https://veiculos.fipe.org.br/', false, true)}${button('Usar valor de exemplo', 'sample-fipe')}</div>
+          ${assessment.fipeCode ? `<p class="field-note" id="evaluation-fipe-code">Código FIPE ${h(assessment.fipeCode)} · ${h(assessment.fipeReference)}</p>` : ''}
           <h3 class="section-line">Gastos do veículo</h3>
           <div class="fields">${amount('Reparos (R$)', 'repair', assessment.repair)}${amount('Documentação (R$)', 'docs', assessment.docs)}${amount('Gastos adicionais (R$)', 'extra', assessment.extra)}</div>
         </form>
@@ -435,7 +438,7 @@
   }
 
   const roadmap = [
-    ['Precificação e FIPE', 'Validar com a loja', 'amber', 'Compare o teto de compra, os custos e a margem calculada com avaliações já aprovadas pela Comeri. Use o arquivo do Giro SP ou exemplos reais para confirmar as faixas, exceções e arredondamentos.', 'Depois, conecte uma fonte autorizada de FIPE, com código do veículo, mês e registro da origem.'],
+    ['Precificação e FIPE', 'Validar com a loja', 'amber', 'A avaliação de troca pode consultar a FipeAPI e registrar o código, o mês e a origem da referência.', 'Compare o teto de compra, os custos e a margem calculada com avaliações já aprovadas pela Comeri.'],
     ['Equipe e dados entre computadores', 'Prioridade para a operação', 'violet', 'Neste piloto, propostas, estoque e resultados ficam no navegador. Para uso comercial, a mesma negociação precisa aparecer para os usuários autorizados em outro dispositivo.', 'Defina perfis de vendedor e gerente, histórico de alterações e acesso aos registros por loja.'],
     ['IA para responder objeções', 'Integração pendente', 'amber', 'Teste os modelos disponíveis na aba WhatsApp. A versão com IA deve interpretar a pergunta e a proposta atual, sugerir uma resposta editável e manter as condições aprovadas.', 'Use as respostas revisadas pelos vendedores para testar a qualidade antes de liberar para a equipe.'],
     ['Estoque e CRM', 'Integração futura', 'neutral', inventory.date ? 'O estoque foi carregado de um relatório da COMERI VW. Confirme a disponibilidade com a loja.' : 'Esta versão usa estoque fictício para testar o fluxo comercial.', 'Valide as possibilidades de integração com DealerNet e Syonet para evitar digitação duplicada.'],
@@ -759,9 +762,131 @@
     const sample = uniqueCatalogItem(assessment);
     if (!sample) return notify('Escolha um veículo do catálogo com marca e modelo ou informe o valor consultado na FIPE.');
     const { brand, model, version, year, fipe } = sample;
-    assessment = { ...assessment, brand, model, version, year, fipe, fipeMonth: currentMonth, fipeSource: 'Catálogo de demonstração' };
+    assessment = { ...assessment, brand, model, version, year, fipe, fipeMonth: currentMonth, fipeSource: 'Catálogo de demonstração', fipeCode: '', fipeReference: '' };
     render();
     notify('Valor de demonstração preenchido.');
+  }
+
+  function showFipeLookup() {
+    showDialog('Buscar valor FIPE', 'fipe-lookup', 'Usar valor na avaliação', `
+      <p>Selecione a marca, a versão e o ano-modelo com o combustível.</p>
+      ${select('Marca FIPE', 'fipeBrand', '', [], { first: 'Selecione', required: true })}
+      ${select('Modelo ou versão FIPE', 'fipeModel', '', [], { first: 'Selecione', required: true })}
+      ${select('Ano-modelo e combustível', 'fipeYear', '', [], { first: 'Selecione', required: true })}
+      <p class="field-note" role="status"></p>
+      <div class="toolbar" id="fipe-retry" hidden>${button('Tentar novamente', 'retry-fipe')}</div>`);
+    loadFipeOptions(dialog.querySelector('form'), 'fipeBrand');
+  }
+
+  async function getFipe(path) {
+    const response = await fetch(`${fipeApi}/${path}`, { signal: AbortSignal.timeout(10000) });
+    if (response.status === 429) throw new Error('A FipeAPI atingiu o limite de consultas. Tente mais tarde ou preencha o valor manualmente.');
+    if (response.status === 404) throw new Error('A FipeAPI não encontrou uma referência para esse veículo.');
+    if (!response.ok) throw new Error('A consulta à FipeAPI falhou. Tente novamente ou preencha o valor manualmente.');
+    try {
+      return await response.json();
+    } catch {
+      throw new Error('A FipeAPI retornou uma resposta inválida. Tente novamente.');
+    }
+  }
+
+  function setFipeBusy(form, busy) {
+    form.querySelectorAll('select').forEach((input) => { input.disabled = busy || input.options.length === 1; });
+    form.querySelector('[type="submit"]').disabled = busy || !form.elements.fipeYear.value;
+    form.querySelector('[role="status"]').textContent = busy ? 'Consultando FipeAPI…' : '';
+    if (busy) form.querySelector('[role="alert"]').hidden = true;
+  }
+
+  async function loadFipeOptions(form, step) {
+    const { fipeBrand, fipeModel, fipeYear } = form.elements;
+    const paths = {
+      fipeBrand: 'brands',
+      fipeModel: `brands/${fipeBrand.value}/models`,
+      fipeYear: `brands/${fipeBrand.value}/models/${fipeModel.value}/years`,
+    };
+    const retry = form.querySelector('#fipe-retry');
+    retry.hidden = true;
+    form.dataset.fipeStep = step;
+    setFipeBusy(form, true);
+    try {
+      const path = paths[step];
+      let options = fipeOptions.get(path);
+      if (!options) {
+        const response = await getFipe(path);
+        options = Array.isArray(response) ? response : response?.models;
+        if (!Array.isArray(options)) throw new Error('A FipeAPI retornou uma lista inválida.');
+        fipeOptions.set(path, options);
+      }
+      if (dialog.open && dialog.contains(form)) {
+        const input = form.elements[step];
+        input.options.length = 1;
+        options.filter((option) => option.code && option.name && (step !== 'fipeYear' || !String(option.code).startsWith('32000-')))
+          .forEach((option) => input.add(new Option(option.name, option.code)));
+        if (input.options.length === 1) formError(form, 'A FipeAPI não encontrou opções de seminovos para essa seleção.');
+      }
+    } catch (error) {
+      if (dialog.open && dialog.contains(form)) {
+        formError(form, fipeErrorMessage(error));
+        retry.hidden = false;
+      }
+    } finally {
+      setFipeBusy(form, false);
+    }
+  }
+
+  async function applyFipeQuote(form) {
+    const { fipeBrand, fipeModel, fipeYear } = form.elements;
+    if (!fipeBrand.value || !fipeModel.value || !fipeYear.value) return;
+    setFipeBusy(form, true);
+    try {
+      const quote = await getFipe(`brands/${fipeBrand.value}/models/${fipeModel.value}/years/${fipeYear.value}`);
+      const value = G.clean(quote?.price);
+      const price = /^R\$\s*[\d.]+,\d{2}$/.test(value) ? Number(value.replace(/[R$.\s]/g, '').replace(',', '.')) : 0;
+      const [month, year] = G.norm(quote?.referenceMonth).split(/\s+de\s+/);
+      const months = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+      const monthNumber = months.indexOf(month) + 1;
+      const modelYear = String(quote?.modelYear);
+      if (!Number.isFinite(price) || !(price > 0) || !monthNumber || !/^\d{4}$/.test(year) || modelYear !== fipeYear.value.split('-')[0] ||
+          !G.clean(quote.brand) || !G.clean(quote.model) || !/^\d{6}-\d$/.test(quote.codeFipe)) {
+        throw new Error('A FipeAPI retornou uma cotação incompleta. Tente novamente ou preencha o valor manualmente.');
+      }
+      if (!dialog.open || !dialog.contains(form)) return;
+      assessment = {
+        ...assessment,
+        brand: quote.brand.replace(/^VW\s*-\s*Volkswagen$/i, 'Volkswagen').replace(/^GM\s*-\s*Chevrolet$/i, 'Chevrolet'),
+        model: quote.model,
+        version: '',
+        year: modelYear,
+        fipe: price,
+        fipeMonth: `${year}-${String(monthNumber).padStart(2, '0')}`,
+        fipeSource,
+        fipeCode: quote.codeFipe,
+        fipeReference: quote.referenceMonth,
+      };
+      dialog.close();
+      render();
+      notify('Valor FIPE aplicado à avaliação.');
+    } catch (error) {
+      if (dialog.open && dialog.contains(form)) {
+        formError(form, fipeErrorMessage(error));
+      }
+    } finally {
+      setFipeBusy(form, false);
+    }
+  }
+
+  function fipeErrorMessage(error) {
+    return error instanceof TypeError || error.name === 'TimeoutError'
+      ? 'Não foi possível conectar à FipeAPI. Tente novamente ou preencha o valor manualmente.'
+      : error.message;
+  }
+
+  function clearFipeMetadata() {
+    assessment.fipeSource = '';
+    assessment.fipeCode = '';
+    assessment.fipeReference = '';
+    document.querySelector('#evaluation-form [name="fipeSource"]').value = '';
+    document.getElementById('evaluation-fipe-code')?.remove();
   }
 
   function useEvaluation() {
@@ -962,6 +1087,7 @@
   function updateCatalogInput(input) {
     const { catalog: prefix, part } = input.dataset;
     const value = prefix === 'ev-' ? assessment : prefix === 'store-' ? wa.store : wa.competitor;
+    const changed = G.norm(value[part]) !== G.norm(input.value);
     value[part] = input.value;
     const fields = ['brand', 'model', 'version', 'year'];
     const optionsRoot = document.getElementById(prefix === 'ev-' ? 'evaluation-catalog' : `${prefix}catalog`);
@@ -970,7 +1096,13 @@
       const options = [...new Set(G.catalog.filter((item) => prior.every((fieldName) => !G.clean(value[fieldName]) || G.norm(item[fieldName]) === G.norm(value[fieldName]))).map((item) => item[subsequent]))];
       optionsRoot.querySelector(`#${prefix}${subsequent}-options`).innerHTML = options.map((option) => `<option value="${h(option)}"></option>`).join('');
     }
-    if (prefix === 'ev-' && assessment.fipeSource === 'Catálogo de demonstração') {
+    if (prefix === 'ev-' && changed && assessment.fipeCode) {
+      clearFipeMetadata();
+      assessment.fipe = '';
+      assessment.fipeMonth = '';
+      document.getElementById('fipe-value').value = '';
+      document.querySelector('#evaluation-form [name="fipeMonth"]').value = '';
+    } else if (prefix === 'ev-' && assessment.fipeSource === 'Catálogo de demonstração') {
       const item = uniqueCatalogItem(assessment);
       if (!item || Number(assessment.fipe) !== item.fipe) {
         assessment.fipe = '';
@@ -1015,6 +1147,10 @@
     if (input.dataset.catalog) return updateCatalogInput(input);
     const { name, value } = input;
     if (input.closest('#evaluation-form')) {
+      if (assessment.fipeCode && ['fipe', 'fipeMonth', 'fipeSource'].includes(name) && G.clean(assessment[name]) !== G.clean(value)) {
+        clearFipeMetadata();
+        input.value = value;
+      }
       assessment[name] = value;
       if (name === 'fipe' && assessment.fipeSource === 'Catálogo de demonstração') {
         assessment.fipeSource = '';
@@ -1066,6 +1202,20 @@
   });
 
   dialog.addEventListener('change', (event) => {
+    const fipeForm = event.target.closest('[data-form="fipe-lookup"]');
+    if (fipeForm) {
+      const { fipeBrand, fipeModel, fipeYear } = fipeForm.elements;
+      if (event.target === fipeBrand) fipeModel.options.length = 1;
+      if (event.target !== fipeYear) fipeYear.options.length = 1;
+      if (event.target === fipeBrand && fipeBrand.value) loadFipeOptions(fipeForm, 'fipeModel');
+      else if (event.target === fipeModel && fipeModel.value) loadFipeOptions(fipeForm, 'fipeYear');
+      else {
+        fipeForm.querySelector('[role="alert"]').hidden = true;
+        fipeForm.querySelector('#fipe-retry').hidden = true;
+        setFipeBusy(fipeForm, false);
+      }
+      return;
+    }
     if (event.target.name !== 'finalKind') return;
     const fields = dialog.querySelector('#sale-trade');
     const trade = G.hasTrade(event.target.value);
@@ -1075,6 +1225,11 @@
 
   const actions = {
     'new-proposal': newProposal, 'open-proposal': openProposal, 'sample-fipe': sampleFipe, 'use-evaluation': useEvaluation,
+    'lookup-fipe': showFipeLookup,
+    'retry-fipe': () => {
+      const form = dialog.querySelector('[data-form="fipe-lookup"]');
+      if (form) loadFipeOptions(form, form.dataset.fipeStep);
+    },
     'sale-dialog': saleDialog, 'loss-dialog': lossDialog, 'stock-dialog': stockDialog, 'rule-dialog': ruleDialog,
     'stock-photos': stockPhotosDialog,
     'cancel-dialog': () => dialog.close(), 'export-rules': downloadRules, compare,
@@ -1139,7 +1294,8 @@
       data.rules = storeRules(formValues(form));
       persist('Regra geral salva.');
       render();
-    } else if (dialog.contains(form)) saveDialog(form);
+    } else if (form.dataset.form === 'fipe-lookup') applyFipeQuote(form);
+    else if (dialog.contains(form)) saveDialog(form);
   });
 
   document.addEventListener('error', (event) => {
