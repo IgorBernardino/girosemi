@@ -9,6 +9,14 @@ const durationSeconds = 8 * 60 * 60;
 const attemptWindowMs = 10 * 60 * 1000;
 const attempts = new Map();
 const idExists = (id) => directory.profiles.some((profile) => profile.id === id);
+const roadmap = [
+  ['Precificação e FIPE', 'Validar com a loja', 'amber', 'A avaliação de troca pode consultar a FipeAPI e registrar o código, o mês e a origem da referência.', 'Compare o teto de compra, os custos e a margem calculada com avaliações já aprovadas pela Comeri.'],
+  ['Equipe e dados entre computadores', 'Prioridade para a operação', 'violet', 'O piloto tem perfis de administrador, gerente e vendedor. Os registros comerciais ficam no navegador.', 'Compartilhe os dados entre dispositivos com permissões no servidor e histórico de alterações.'],
+  ['IA para responder objeções', 'Teste com dados fictícios', 'violet', 'Os três perfis de vendedor podem gerar uma sugestão com o Gemini na aba WhatsApp e revisar o texto.', 'Compare as sugestões com as respostas padrão antes de usar IA com conversas de clientes.'],
+  ['Estoque e CRM', 'Integração futura', 'neutral', 'O estoque publicado foi carregado de um relatório da COMERI VW. Confirme a disponibilidade com a loja.', 'Valide as possibilidades de integração com DealerNet e Syonet para evitar digitação duplicada.'],
+  ['Resultados e gestão de margem', 'Evolução gerencial', 'neutral', 'O painel já registra valor vendido, conversão e responsável pelas novas propostas.', 'Valide o cálculo da margem final a partir dos custos reais.'],
+  ['Assinatura para outras lojas', 'Após o piloto interno', 'neutral', 'O produto comercial precisa de cadastro de concessionárias, isolamento dos dados por loja e gestão de planos.', 'Use os resultados do piloto da Comeri para definir a oferta e a cobrança.'],
+];
 let config;
 let stock;
 
@@ -39,6 +47,10 @@ function inventory() {
   }
   stock = candidate;
   return stock;
+}
+
+function sessionData(session, stock) {
+  return session.profileId === 'igor' ? { ...session, inventory: stock, roadmap } : { ...session, inventory: stock };
 }
 
 function sign(value) {
@@ -103,7 +115,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const session = currentProfile(req.headers.cookie);
       if (!session) return json(res, 401, { error: 'Faça login para continuar.' });
-      return json(res, 200, { ...session, inventory: inventory() });
+      return json(res, 200, sessionData(session, inventory()));
     }
     if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
       return json(res, 415, { error: 'Formato inválido.' });
@@ -127,7 +139,7 @@ export default async function handler(req, res) {
     const expiration = Math.floor(Date.now() / 1000) + durationSeconds;
     const payload = `${profileId}.${expiration}`;
     res.setHeader('Set-Cookie', sessionCookie(`${payload}.${sign(payload).toString('base64url')}`, durationSeconds));
-    return json(res, 200, { profileId, expiresAt: expiration * 1000, inventory: data });
+    return json(res, 200, sessionData({ profileId, expiresAt: expiration * 1000 }, data));
   } catch {
     return json(res, 503, { error: 'Login temporariamente indisponível. Tente novamente mais tarde.' });
   }

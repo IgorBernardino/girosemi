@@ -25,6 +25,7 @@
   let storageOK = true;
   let data = serverLogin ? null : load();
   let profile = serverLogin ? null : loadProfile();
+  let roadmap = null;
   const profileWork = new Map();
   let draft = G.emptyProposal();
   let assessment = {};
@@ -103,6 +104,7 @@
     const next = profiles.find((entry) => entry.id === session?.profileId);
     if (!next) throw new Error('Perfil indisponível. Tente entrar novamente.');
     inventory = session.inventory ?? demoInventory;
+    roadmap = session.roadmap ?? null;
     profile = next;
     data = load();
     clearTimeout(sessionTimer);
@@ -164,6 +166,7 @@
     document.getElementById('toast').hidden = true;
     profile = data = null;
     inventory = demoInventory;
+    roadmap = null;
     draft = G.emptyProposal();
     assessment = {};
     wa = emptyWhatsapp();
@@ -333,7 +336,7 @@
         ${card('Comece pela avaliação', `<div class="toolbar">${link('Avaliar uma troca', '#avaliacao', true)}${link('Registrar negociação', '#propostas')}</div>`, { description: 'Calcule um teto de compra e leve a avaliação para uma proposta.' })}
       </div><div class="stack">
         ${card('Próximos retornos', allReturns.length ? `<div class="list">${allReturns.slice(0, 3).map(returnItem).join('')}</div>` : '<p class="field-note">Nenhum retorno pendente.</p>', { action: '<a class="text-button" href="#retornos">Ver agenda</a>' })}
-        ${card('O que falta para usar na loja', `<p>Entenda o que este piloto já permite testar e o que ainda depende de dados ou integrações.</p><div class="toolbar">${link('Ver melhorias e pendências', '#melhorias')}</div>`, { accent: true })}
+        ${roadmap ? card('O que falta para usar na loja', `<p>Entenda o que este piloto já permite testar e o que ainda depende de dados ou integrações.</p><div class="toolbar">${link('Ver melhorias e pendências', '#melhorias')}</div>`, { accent: true }) : ''}
       </div></div>`;
   }
 
@@ -431,15 +434,19 @@
     return `${source ? `<a href="${h(source)}" target="_blank" rel="noopener noreferrer">${h(illustration.author || 'Fonte da foto')}</a>` : h(illustration.author)}${license ? ` · <a href="${h(license)}" target="_blank" rel="noopener noreferrer">${h(illustration.license)}</a>` : ''}`;
   }
 
+  function vehiclePhoto(photo, description, lazy = false) {
+    return `<div class="vehicle-photo">${photo
+      ? `<img src="${h(photo)}" alt="${h(description)}"${lazy ? ' loading="lazy"' : ''} decoding="async" referrerpolicy="no-referrer"><span hidden>Foto indisponível</span>`
+      : '<span>Foto indisponível</span>'}</div>`;
+  }
+
   function proposalVehiclePreview() {
     const vehicle = comeriStock().find((item) => item.id === draft.vehicleId);
     if (!vehicle) return '<p class="field-note">Selecione uma unidade do estoque para ver o veículo e abrir as fotos.</p>';
     const { photo, illustrative: illustrativePhoto, album } = vehicleMedia(vehicle);
     const name = G.vehicleName(vehicle);
     const description = illustrativePhoto ? `Foto ilustrativa de ${name}` : `Foto de ${name}`;
-    return `<div class="stack"><div class="vehicle-photo">
-      ${photo ? `<img src="${h(photo)}" alt="${h(description)}" decoding="async" referrerpolicy="no-referrer"><span hidden>Foto indisponível</span>` : '<span>Foto indisponível</span>'}
-      </div><div><h3>${h(name)}</h3><p class="field-note">${h([vehicle.store, vehicle.yearRange, vehicle.color, vehicle.plateEnd && `Placa final ${vehicle.plateEnd}`, `${G.formatNumber.format(vehicle.km)} km`].filter(Boolean).join(' · '))}</p></div>
+    return `<div class="stack">${vehiclePhoto(photo, description)}<div><h3>${h(name)}</h3><p class="field-note">${h([vehicle.store, vehicle.yearRange, vehicle.color, vehicle.plateEnd && `Placa final ${vehicle.plateEnd}`, `${G.formatNumber.format(vehicle.km)} km`].filter(Boolean).join(' · '))}</p></div>
       ${illustrativePhoto ? `<div><div class="toolbar">${tag('Foto ilustrativa', 'amber')}<span class="field-note">Ano, versão e cor podem variar.</span></div>
         <p class="field-note">${photoCredit(vehicle.illustration)}</p></div>` : ''}
       ${vehicle.status ? `<p class="notice">Situação no relatório: ${h(vehicle.status)}. Confirme a disponibilidade com a loja.</p>` : ''}
@@ -520,7 +527,7 @@
         ${card('Resposta à objeção', `<div class="stack" id="wa-response">
           ${textarea('Mensagem do cliente', 'customer', wa.customer, 'Exemplo: achei que a parcela ficou alta.')}
           ${select('Tipo de objeção', 'kind', wa.kind, objectionTypes, { first: 'Detectar pelo texto' })}
-          <div class="toolbar">${button('Resposta padrão', 'objection-response', { primary: true })}${link('Ver status da IA', '#melhorias')}</div>
+          <div class="toolbar">${button('Resposta padrão', 'objection-response', { primary: true })}${roadmap ? link('Ver status da IA', '#melhorias') : ''}</div>
           ${textarea('Resposta sugerida à objeção', 'response', wa.response, 'A sugestão será preenchida aqui.')}
           <p class="field-note" id="reply-example"${wa.lastKind ? '' : ' hidden'}>${h(replyExample())}</p>
           <div class="toolbar">${button('Copiar resposta', 'copy-response')}${button('Usar na mensagem de WhatsApp', 'use-response')}</div>
@@ -555,6 +562,15 @@
       card('Agenda de retornos', table(['Cliente', 'Próximo passo', 'Data e hora', 'Ações'], rows, 'Nenhum retorno nesta visão.'), { flush: true, action: select('Período e situação', 'returnFilter', returnFilter, [['pending', 'Todos os pendentes'], ['late', 'Em atraso'], ['today', 'Hoje'], ['future', 'Futuros'], ['done', 'Concluídos']]) });
   }
 
+  function stockCover(vehicle) {
+    const { photo, illustrative } = vehicleMedia(vehicle);
+    const description = `${illustrative ? 'Foto ilustrativa' : 'Foto de capa'} de ${G.vehicleName(vehicle)}`;
+    return `<div class="stock-cover">
+      ${vehiclePhoto(photo, description, true)}
+      ${illustrative ? `<div class="stock-cover-caption">${tag('Foto ilustrativa', 'amber')}<span class="field-note">${photoCredit(vehicle.illustration)}</span></div>` : ''}
+    </div>`;
+  }
+
   function stockResults() {
     const budget = G.number(stockFilter.budget);
     const query = G.norm(stockFilter.query);
@@ -568,7 +584,7 @@
     const pageCount = Math.ceil(vehicles.length / stockPageSize);
     const visible = alternatives ? vehicles.sort((first, second) => budget ? second.price - first.price : (first.price || Infinity) - (second.price || Infinity)).slice(0, 3) : vehicles.slice((stockPage - 1) * stockPageSize, stockPage * stockPageSize);
     if (!visible.length) return `<div class="card">${empty('Nenhum veículo encontrado. Ajuste os filtros ou cadastre um veículo.')}</div>`;
-    const cards = visible.map((item) => `<section class="card stock-item"><div class="card-head"><div>${item.status ? tag(item.status, 'amber') : ''}<h2>${h(G.shortName(item))}</h2><p>${h([item.version, item.yearRange || item.year].filter(Boolean).join(' · '))}</p></div></div><div class="card-body stack">
+    const cards = visible.map((item) => `<section class="card stock-item">${stockCover(item)}<div class="card-head"><div>${item.status ? tag(item.status, 'amber') : ''}<h2>${h(G.shortName(item))}</h2><p>${h([item.version, item.yearRange || item.year].filter(Boolean).join(' · '))}</p></div></div><div class="card-body stack">
       <div><strong class="price">${item.price > 0 ? h(G.brl(item.price)) : 'Sob consulta'}</strong><p class="field-note">${h([item.store, item.color, item.plateEnd && `Placa final ${item.plateEnd}`].filter(Boolean).join(' · '))}</p><p class="field-note">${h([item.transmission, `${G.formatNumber.format(item.km)} km`].filter(Boolean).join(' · '))}</p>${budget ? `<p class="field-note">${h(G.brl(budget - item.price))} abaixo do orçamento</p>` : ''}</div>
       <div class="toolbar">${button('Usar na proposta', 'stock-proposal', { id: item.id, primary: true, disabled: item.status === 'Bloqueado' })}${profile.role === 'admin' ? button(item.id.startsWith('vw-report-') ? 'Editar fotos' : 'Editar', item.id.startsWith('vw-report-') ? 'stock-photos' : 'stock-dialog', { id: item.id }) : ''}</div></div></section>`);
     const pagination = !alternatives && pageCount > 1 ? `<div class="toolbar">${button('Página anterior', 'stock-page', { id: stockPage - 1, disabled: stockPage <= 1 })}<span class="field-note">Página ${stockPage} de ${pageCount}</span>${button('Próxima página', 'stock-page', { id: stockPage + 1, disabled: stockPage >= pageCount })}</div>` : '';
@@ -612,15 +628,6 @@
       </div>${card('Arquivo de regras do piloto', `<div class="stack"><p class="field-note">Importe ou exporte as regras em JSON deste app. A compatibilidade com o arquivo do Giro SP depende de validar o formato original.</p><div class="toolbar">${button('Exportar regras', 'export-rules')}<label class="button" for="import-rules">Importar regras</label><input type="file" id="import-rules" accept=".json,application/json" hidden></div></div>`)}</div>`;
   }
 
-  const roadmap = [
-    ['Precificação e FIPE', 'Validar com a loja', 'amber', 'A avaliação de troca pode consultar a FipeAPI e registrar o código, o mês e a origem da referência.', 'Compare o teto de compra, os custos e a margem calculada com avaliações já aprovadas pela Comeri.'],
-    ['Equipe e dados entre computadores', 'Prioridade para a operação', 'violet', 'Os perfis do piloto simulam as visões de administrador, gerente e vendedor. Os registros ficam no navegador.', 'Implante login, permissões no servidor e histórico de alterações para compartilhar dados entre dispositivos.'],
-    ['IA para responder objeções', 'Teste com dados fictícios', 'violet', 'Os três perfis de vendedor podem gerar uma sugestão com o Gemini na aba WhatsApp e revisar o texto.', 'Compare as sugestões com as respostas padrão antes de usar IA com conversas de clientes.'],
-    ['Estoque e CRM', 'Integração futura', 'neutral', inventory.date ? 'O estoque foi carregado de um relatório da COMERI VW. Confirme a disponibilidade com a loja.' : 'Esta versão usa estoque fictício para testar o fluxo comercial.', 'Valide as possibilidades de integração com DealerNet e Syonet para evitar digitação duplicada.'],
-    ['Resultados e gestão de margem', 'Evolução gerencial', 'neutral', 'O painel já registra valor vendido, conversão e responsável pelas novas propostas.', 'Valide o cálculo da margem final a partir dos custos reais.'],
-    ['Assinatura para outras lojas', 'Após o piloto interno', 'neutral', 'O produto comercial precisa de cadastro de concessionárias, isolamento dos dados por loja e gestão de planos.', 'Use os resultados do piloto da Comeri para definir a oferta e a cobrança.'],
-  ];
-
   function showRoadmap() {
     return heading('O que falta', 'Pontos para avaliar antes de levar o Giro à operação da Comeri.') +
       `<div class="stack">${card('Roteiro para testar o piloto', `<div class="toolbar">${link('Avaliar a troca', '#avaliacao', true)}${link('Montar proposta', '#propostas')}${link('Preparar WhatsApp', '#whatsapp')}${link('Acompanhar resultados', '#resultados')}</div>`, { description: 'Teste uma negociação com troca e financiamento, registre o retorno e marque o resultado da venda.' })}
@@ -629,15 +636,21 @@
 
   const views = { inicio: showHome, avaliacao: showEvaluation, propostas: showProposals, whatsapp: showWhatsapp, retornos: showReturns, estoque: showStock, resultados: showResults, regras: showRules, melhorias: showRoadmap };
 
+  function canView(key) {
+    if (key === 'regras') return profile?.role === 'admin';
+    if (key === 'melhorias') return Boolean(roadmap);
+    return Object.hasOwn(views, key);
+  }
+
   function route() {
     const key = window.location.hash.slice(1);
-    return Object.hasOwn(views, key) && (key !== 'regras' || profile.role === 'admin') ? key : 'inicio';
+    return canView(key) ? key : 'inicio';
   }
 
   function render() {
     if (!profile) return;
     const page = route();
-    const navigation = Object.entries(routes).filter(([key]) => key !== 'regras' || profile.role === 'admin')
+    const navigation = Object.entries(routes).filter(([key]) => canView(key))
       .map(([key, [label, glyph]]) => `<a class="nav-link${key === 'melhorias' ? ' menu-end' : ''}" href="#${key}"${key === page ? ' aria-current="page"' : ''}>${icon(glyph)}${h(label)}</a>`).join('');
     document.title = `${routes[page][0]} | Giro Seminovos`;
     app.innerHTML = `<div class="shell"><aside class="sidebar">
