@@ -35,6 +35,7 @@
   let proposalFilter = { query: '', status: '' };
   let stockFilter = { query: '', store: '', budget: '', transmission: '', type: '' };
   let stockPage = 1;
+  let plateSearch;
   let returnFilter = 'pending';
   let resultMonth = currentMonth;
   let wa = emptyWhatsapp();
@@ -173,6 +174,7 @@
     proposalFilter = { query: '', status: '' };
     stockFilter = { query: '', store: '', budget: '', transmission: '', type: '' };
     stockPage = 1;
+    resetPlateSearch();
     returnFilter = 'pending';
     resultMonth = currentMonth;
     showLogin(message);
@@ -604,12 +606,46 @@
     </div>`;
   }
 
+  function resetPlateSearch() {
+    plateSearch?.controller.abort();
+    plateSearch = undefined;
+  }
+
+  async function searchStockPlate(value) {
+    const plate = serverLogin ? G.fullPlate(value) : '';
+    if (plate && plate === plateSearch?.plate && !plateSearch.failed) return;
+    resetPlateSearch();
+    if (!plate) return;
+    const search = { plate, controller: new AbortController(), pending: true };
+    plateSearch = search;
+    const timeout = setTimeout(() => search.controller.abort(), 8000);
+    try {
+      const response = await fetch('/api/stock-plate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plate }),
+        signal: search.controller.signal,
+      });
+      if (!response.ok) throw new Error('Consulta indisponível');
+      search.vehicleId = (await response.json()).vehicleId;
+    } catch {
+      search.failed = true;
+    } finally {
+      clearTimeout(timeout);
+      search.pending = false;
+      if (plateSearch === search) refresh('stock-results', stockResults);
+    }
+  }
+
   function stockResults() {
     const budget = G.number(stockFilter.budget);
     const query = G.norm(stockFilter.query);
+    const fullPlate = serverLogin && G.fullPlate(stockFilter.query);
+    if (fullPlate && plateSearch?.pending) return '<p class="field-note" role="status">Buscando pela placa…</p>';
+    if (fullPlate && plateSearch?.failed) return '<p class="notice" role="status">Busca pela placa indisponível. Tente pelo final da placa.</p>';
     const vehicles = comeriStock().filter((item) =>
       (!stockFilter.store || stockFilter.store === item.store) &&
-      (!query || G.norm(stockLabel(item)).includes(query)) &&
+      (fullPlate ? item.id === plateSearch?.vehicleId : !query || G.norm(stockLabel(item)).includes(query)) &&
       (!budget || item.price > 0 && item.price <= budget) &&
       (!stockFilter.transmission || item.transmission === stockFilter.transmission) &&
       (!stockFilter.type || item.type === stockFilter.type));
@@ -626,7 +662,7 @@
 
   function showStock() {
     return heading('Estoque', inventory.date ? `COMERI VW · Relatório de ${G.dateLabel(inventory.date)}` : "Veículos de demonstração para testar propostas e fotos.", profile.role === 'admin' ? button('+ Cadastrar veículo', 'stock-dialog', { primary: true }) : '') +
-      `<div class="stack">${card('Buscar no estoque', `<div class="fields four" id="stock-filters">${field('Modelo ou final da placa', 'query', stockFilter.query, { type: 'search', placeholder: 'Exemplo: Polo ou 6G32' })}${select('Unidade', 'store', stockFilter.store, inventory.stores, { first: 'Todas' })}${amount('Orçamento máximo (R$)', 'budget', stockFilter.budget)}${select('Câmbio', 'transmission', stockFilter.transmission, ['Manual', 'Automático'], { first: 'Todos' })}${select('Categoria', 'type', stockFilter.type, ['Hatch', 'SUV', 'Sedã', 'Picape', 'Moto', 'Outro'], { first: 'Todas' })}<div class="toolbar">${button('Limpar filtros', 'clear-stock')}</div></div>`)}
+      `<div class="stack">${card('Buscar no estoque', `<div class="fields four" id="stock-filters">${field(serverLogin ? 'Modelo ou placa' : 'Modelo ou final da placa', 'query', stockFilter.query, { type: 'search', placeholder: serverLogin ? 'Ex.: Polo, ABC1D23 ou 1D23' : 'Ex.: Polo ou 1D23', attrs: 'autocomplete="off"' })}${select('Unidade', 'store', stockFilter.store, inventory.stores, { first: 'Todas' })}${amount('Orçamento máximo (R$)', 'budget', stockFilter.budget)}${select('Câmbio', 'transmission', stockFilter.transmission, ['Manual', 'Automático'], { first: 'Todos' })}${select('Categoria', 'type', stockFilter.type, ['Hatch', 'SUV', 'Sedã', 'Picape', 'Moto', 'Outro'], { first: 'Todas' })}<div class="toolbar">${button('Limpar filtros', 'clear-stock')}</div></div>`)}
       <div class="stack" id="stock-results">${stockResults()}</div></div>`;
   }
 
@@ -1465,6 +1501,7 @@
     } else if (input.closest('#stock-filters')) {
       stockFilter[name] = value;
       stockPage = 1;
+      if (name === 'query') void searchStockPlate(value);
       refresh('stock-results', stockResults);
     } else if (input.closest('#wa-message, #wa-response, #wa-compare')) {
       if (name === 'selected' && wa.selected !== value) {
@@ -1582,7 +1619,7 @@
       notify(vehicle.price > 0 ? 'Veículo e preço preenchidos na proposta.' : 'Veículo vinculado. Confirme e informe o preço da venda.');
     },
     'stock-page': (page) => { stockPage = Number(page); refresh('stock-results', stockResults); document.getElementById('stock-filters')?.scrollIntoView(); },
-    'clear-stock': () => { stockFilter = { query: '', store: '', budget: '', transmission: '', type: '' }; stockPage = 1; render(); },
+    'clear-stock': () => { stockFilter = { query: '', store: '', budget: '', transmission: '', type: '' }; stockPage = 1; resetPlateSearch(); render(); },
     'use-response': () => {
       if (!G.clean(wa.response)) return notify('Gere ou escreva a resposta primeiro.');
       wa.message = wa.response;

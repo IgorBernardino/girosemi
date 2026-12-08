@@ -34,7 +34,7 @@ function authConfig() {
   return config;
 }
 
-function inventory() {
+export function inventory() {
   if (stock) return stock;
   const encoded = process.env.GIRO_ESTOQUE_GZIP;
   if (!encoded && process.env.VERCEL_ENV !== 'production') return null;
