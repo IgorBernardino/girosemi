@@ -186,7 +186,8 @@
         const edits = new Map(stored.stock.map((vehicle) => [vehicle.id, vehicle]));
         const imported = inventory.vehicles.map((vehicle) => {
           const edit = edits.get(vehicle.id);
-          return { ...vehicle, photoUrl: edit?.photoUrl ?? vehicle.photoUrl, albumUrl: edit?.albumUrl ?? vehicle.albumUrl };
+          const albumUrl = vehicle.retiredAlbumUrls?.includes(edit?.albumUrl) ? vehicle.albumUrl : edit?.albumUrl ?? vehicle.albumUrl;
+          return { ...vehicle, photoUrl: edit?.photoUrl ?? vehicle.photoUrl, albumUrl };
         });
         const manual = stored.stock.filter((vehicle) => !/^stock-\d+$|^vw-report-/.test(vehicle.id));
         return { ...stored, stock: [...imported, ...manual.map((vehicle) => ({ ...vehicle, store: vehicle.store || inventory.stores[0] }))] };
