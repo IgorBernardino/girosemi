@@ -154,6 +154,17 @@ dialog::backdrop { background: #131b38a8; }
 dialog h2 { margin-bottom: .75rem; }
 dialog p { color: var(--muted); }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .55rem; margin-top: .85rem; }
+#dialog:has(.stock-details) { width: min(calc(100% - 1rem), 54rem); max-height: 92dvh; padding: 0; }
+.stock-details-header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1.2rem; padding: 1.15rem; border-bottom: 1px solid var(--line); }
+.stock-details-header h2 { margin-bottom: .18rem; }
+.stock-details-header .price { font-size: 1.24rem; white-space: nowrap; }
+.stock-details-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.15rem; padding: 1.15rem; }
+.stock-details .summary dd { white-space: normal; text-align: right; overflow-wrap: anywhere; }
+.stock-vin { display: grid; gap: .15rem; margin: 0; padding: .65rem .82rem; border-radius: .55rem; background: var(--bg); }
+.stock-vin dt { color: var(--muted); font-size: .82rem; font-weight: 650; }
+.stock-vin dd { margin: 0; font-family: ui-monospace, Consolas, monospace; font-weight: 650; overflow-wrap: anywhere; }
+.stock-details-actions { position: sticky; bottom: 0; margin: 0; padding: .85rem 1.15rem; border-top: 1px solid var(--line); background: var(--paper); }
+@media (max-width: 38rem) { .stock-details-grid { grid-template-columns: 1fr; } }
 #dialog:has(.proposal-document) { width: min(calc(100% - 1rem), 49rem); max-height: 92dvh; padding: 0; }
 .proposal-document-actions { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; padding: .75rem 1rem; background: #f7f8fc; border-bottom: 1px solid var(--line); font-size: .9rem; font-weight: 650; }
 .proposal-document-actions .field-note { font-weight: 400; }

@@ -161,6 +161,7 @@
   function endSession(message) {
     clearTimeout(sessionTimer);
     if (dialog.open) dialog.close();
+    dialog.replaceChildren();
     proposalPrint.replaceChildren();
     proposalDelivery = null;
     clearTimeout(timer);
@@ -655,7 +656,7 @@
     if (!visible.length) return `<div class="card">${empty('Nenhum veículo encontrado. Ajuste os filtros ou cadastre um veículo.')}</div>`;
     const cards = visible.map((item) => `<section class="card stock-item">${stockCover(item)}<div class="card-head"><div>${item.status ? tag(item.status, 'amber') : ''}<h2>${h(G.shortName(item))}</h2><p>${h([item.version, item.yearRange || item.year].filter(Boolean).join(' · '))}</p></div></div><div class="card-body stack">
       <div><strong class="price">${item.price > 0 ? h(G.brl(item.price)) : 'Sob consulta'}</strong><p class="field-note">${h([item.store, item.color, item.plateEnd && `Placa final ${item.plateEnd}`].filter(Boolean).join(' · '))}</p><p class="field-note">${h([item.transmission, stockMileage(item) || 'Quilometragem a confirmar'].filter(Boolean).join(' · '))}</p>${budget ? `<p class="field-note">${h(G.brl(budget - item.price))} abaixo do orçamento</p>` : ''}</div>
-      <div class="toolbar">${button('Usar na proposta', 'stock-proposal', { id: item.id, primary: true, disabled: item.status === 'Bloqueado' })}${profile.role === 'admin' ? button(item.id.startsWith('vw-report-') ? 'Editar fotos' : 'Editar', item.id.startsWith('vw-report-') ? 'stock-photos' : 'stock-dialog', { id: item.id }) : ''}${stockAutoAvaliarButton(item)}</div></div></section>`);
+      <div class="toolbar">${button('Ver ficha', 'stock-details', { id: item.id, primary: true })}${profile.role === 'admin' ? button(item.id.startsWith('vw-report-') ? 'Editar fotos' : 'Editar', item.id.startsWith('vw-report-') ? 'stock-photos' : 'stock-dialog', { id: item.id }) : ''}${stockAutoAvaliarButton(item)}</div></div></section>`);
     const pagination = !alternatives && pageCount > 1 ? `<div class="toolbar">${button('Página anterior', 'stock-page', { id: stockPage - 1, disabled: stockPage <= 1 })}<span class="field-note">Página ${stockPage} de ${pageCount}</span>${button('Próxima página', 'stock-page', { id: stockPage + 1, disabled: stockPage >= pageCount })}</div>` : '';
     return `<p class="field-note">${vehicles.length} veículo(s) encontrado(s).${alternatives ? ' Até três alternativas são exibidas.' : ''}</p><div class="tri-grid">${cards.join('')}</div>${pagination}`;
   }
@@ -1003,6 +1004,50 @@
     showDialog('Fotos do veículo', 'stock-photos', 'Salvar links', `<p>${h(stockLabel(vehicle))}</p>
       ${field('URL da foto de capa', 'photoUrl', vehicle.photoUrl, { type: 'url', placeholder: 'https://…' })}
       ${field('Link do álbum completo', 'albumUrl', vehicle.albumUrl, { type: 'url', placeholder: 'https://…' })}`, id);
+  }
+
+  async function showStockDetails(id) {
+    const vehicle = comeriStock().find((item) => item.id === id);
+    if (!vehicle) return;
+    const { photo, illustrative, album } = vehicleMedia(vehicle);
+    const name = G.vehicleName(vehicle);
+    const hasVinLookup = serverLogin && /^vw-report-[a-f0-9]{16}$/.test(id);
+    const stats = [
+      ['Marca e modelo', [vehicle.brand, vehicle.model].filter(Boolean).join(' ')],
+      ['Versão', vehicle.version],
+      ['Ano/modelo', vehicle.yearRange || vehicle.year],
+      ['Quilometragem', stockMileage(vehicle) || 'A confirmar'],
+      ['Cor', vehicle.color],
+      ['Câmbio', vehicle.transmission || autoAvaliarFor(vehicle)?.transmission],
+      ['Final da placa', vehicle.plateEnd],
+      ['Unidade', vehicle.store],
+      ['Situação no relatório', vehicle.status],
+    ].filter(([, value]) => G.clean(value));
+    dialog.innerHTML = `<article class="stock-details">
+      <header class="stock-details-header"><div><h2 id="dialog-title">${h(name)}</h2><p class="field-note">Ficha do veículo</p></div>
+        <strong class="price">${vehicle.price > 0 ? h(G.brl(vehicle.price)) : 'Sob consulta'}</strong></header>
+      <div class="stock-details-grid">
+        <div class="stack">
+          ${vehiclePhoto(photo, `${illustrative ? 'Foto ilustrativa' : 'Foto de capa'} de ${name}`)}
+          ${illustrative ? `<div>${tag('Foto ilustrativa', 'amber')}<p class="field-note">${photoCredit(vehicle.illustration)}</p></div>` : ''}
+          ${album ? `<div class="toolbar">${link('Mais fotos', album, false, true)}</div>` : ''}
+        </div>
+        <div class="stack">
+          <dl class="stock-vin"><dt>Chassi</dt><dd id="stock-vin-value" aria-live="polite">${hasVinLookup ? 'Consultando…' : 'Indisponível'}</dd></dl>
+          ${summary(stats)}
+        </div>
+      </div>
+      <div class="dialog-actions stock-details-actions">${button('Fechar', 'cancel-dialog')}${button('Usar na proposta', 'stock-proposal', { id, primary: true, disabled: vehicle.status === 'Bloqueado' })}</div>
+    </article>`;
+    dialog.showModal();
+    if (!hasVinLookup) return;
+    const output = dialog.querySelector('#stock-vin-value');
+    let text = 'Chassi indisponível. Abra a ficha novamente para tentar.';
+    try {
+      const response = await fetch(`/api/stock-vehicle?id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(8000) });
+      if (response.ok) text = (await response.json()).vin ?? 'Indisponível';
+    } catch {}
+    if (dialog.open && output.isConnected) output.textContent = text;
   }
 
   function stockAutoAvaliarDialog(id) {
@@ -1580,7 +1625,7 @@
       if (form) loadFipeOptions(form, form.dataset.fipeStep);
     },
     'sale-dialog': saleDialog, 'loss-dialog': lossDialog, 'stock-dialog': stockDialog, 'rule-dialog': ruleDialog,
-    'stock-photos': stockPhotosDialog, 'stock-autoavaliar': stockAutoAvaliarDialog, 'stock-autoavaliar-edit': stockAutoAvaliarEdit,
+    'stock-photos': stockPhotosDialog, 'stock-details': showStockDetails, 'stock-autoavaliar': stockAutoAvaliarDialog, 'stock-autoavaliar-edit': stockAutoAvaliarEdit,
     'cancel-dialog': () => dialog.close(), 'export-rules': downloadRules, compare,
     'print-proposal': printProposalDocument,
     'download-proposal': downloadProposalFile,
@@ -1614,6 +1659,7 @@
     'stock-proposal': (id) => {
       const vehicle = comeriStock().find((item) => item.id === id);
       if (!vehicle || vehicle.status === 'Bloqueado') return;
+      if (dialog.open) dialog.close();
       applyStockVehicle(vehicle);
       go('propostas');
       notify(vehicle.price > 0 ? 'Veículo e preço preenchidos na proposta.' : 'Veículo vinculado. Confirme e informe o preço da venda.');
