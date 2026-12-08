@@ -152,14 +152,7 @@
       }
       y += 5;
       const caption = article.querySelector('.proposal-photo-caption');
-      if (caption) {
-        const attribution = [...caption.querySelectorAll('a')];
-        const label = caption.cloneNode(true);
-        for (const link of label.querySelectorAll('a')) link.remove();
-        paragraph(label.textContent.trim().replace(/\s*·\s*$/, ''), 8, true, '#794500');
-        y += 3;
-        for (const link of attribution) linkedText(link.textContent, link.href);
-      }
+      if (caption) paragraph(caption.textContent.trim(), 8, true, '#794500');
     }
     if (album) linkedText(album.textContent, album.href);
     const specX = galleryWidth ? margin + galleryWidth + 5 : margin;
@@ -234,6 +227,16 @@
       reserve(12);
       paragraph('Observações', 12, true, navy);
       paragraph(notes);
+    }
+    const credit = article.querySelector('.proposal-image-credit');
+    if (credit && photos.length) {
+      const links = [...credit.querySelectorAll('a')];
+      const label = credit.cloneNode(true);
+      for (const link of label.querySelectorAll('a')) link.remove();
+      reserve(8 + links.length * 6);
+      paragraph(label.textContent.trim().replace(/\s*·\s*$/, ''), 8);
+      y += 3;
+      for (const link of links) linkedText(link.textContent, link.href);
     }
 
     const pages = pdf.getNumberOfPages();

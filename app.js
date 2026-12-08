@@ -483,8 +483,7 @@
     const name = G.vehicleName(vehicle);
     const description = illustrativePhoto ? `Foto ilustrativa de ${name}` : `Foto de ${name}`;
     return `<div class="stack">${vehiclePhoto(photo, description)}<div><h3>${h(name)}</h3><p class="field-note">${h([vehicle.store, vehicle.yearRange, vehicle.color, vehicle.plateEnd && `Placa final ${vehicle.plateEnd}`, stockMileage(vehicle) || 'Quilometragem a confirmar'].filter(Boolean).join(' · '))}</p></div>
-      ${illustrativePhoto ? `<div><div class="toolbar">${tag('Foto ilustrativa', 'amber')}<span class="field-note">Ano, versão e cor podem variar.</span></div>
-        <p class="field-note">${photoCredit(vehicle.illustration)}</p></div>` : ''}
+      ${illustrativePhoto ? `<div class="toolbar">${tag('Foto ilustrativa', 'amber')}<span class="field-note">Ano, versão e cor podem variar.</span></div>` : ''}
       ${vehicle.status ? `<p class="notice">Situação no relatório: ${h(vehicle.status)}. Confirme a disponibilidade com a loja.</p>` : ''}
       <div class="toolbar">${album ? link('Mais fotos', album, true, true) : button('Mais fotos', '', { disabled: true })}${profile.role === 'admin' ? button('Editar links das fotos', 'stock-photos', { id: vehicle.id, small: true }) : ''}${stockAutoAvaliarButton(vehicle)}</div>
       ${album ? '' : '<p class="field-note">Álbum ainda não vinculado a esta unidade.</p>'}</div>`;
@@ -603,7 +602,7 @@
     const description = `${illustrative ? 'Foto ilustrativa' : 'Foto de capa'} de ${G.vehicleName(vehicle)}`;
     return `<div class="stock-cover">
       ${vehiclePhoto(photo, description, true)}
-      ${illustrative ? `<div class="stock-cover-caption">${tag('Foto ilustrativa', 'amber')}<span class="field-note">${photoCredit(vehicle.illustration)}</span></div>` : ''}
+      ${illustrative ? `<div class="stock-cover-caption">${tag('Foto ilustrativa', 'amber')}</div>` : ''}
     </div>`;
   }
 
@@ -664,7 +663,8 @@
   function showStock() {
     return heading('Estoque', inventory.date ? `COMERI VW · Relatório de ${G.dateLabel(inventory.date)}` : "Veículos de demonstração para testar propostas e fotos.", profile.role === 'admin' ? button('+ Cadastrar veículo', 'stock-dialog', { primary: true }) : '') +
       `<div class="stack">${card('Buscar no estoque', `<div class="fields four" id="stock-filters">${field(serverLogin ? 'Modelo ou placa' : 'Modelo ou final da placa', 'query', stockFilter.query, { type: 'search', placeholder: serverLogin ? 'Ex.: Polo, ABC1D23 ou 1D23' : 'Ex.: Polo ou 1D23', attrs: 'autocomplete="off"' })}${select('Unidade', 'store', stockFilter.store, inventory.stores, { first: 'Todas' })}${amount('Orçamento máximo (R$)', 'budget', stockFilter.budget)}${select('Câmbio', 'transmission', stockFilter.transmission, ['Manual', 'Automático'], { first: 'Todos' })}${select('Categoria', 'type', stockFilter.type, ['Hatch', 'SUV', 'Sedã', 'Picape', 'Moto', 'Outro'], { first: 'Todas' })}<div class="toolbar">${button('Limpar filtros', 'clear-stock')}</div></div>`)}
-      <div class="stack" id="stock-results">${stockResults()}</div></div>`;
+      <div class="stack" id="stock-results">${stockResults()}</div>
+      ${comeriStock().some((vehicle) => vehicleMedia(vehicle).illustrative) ? '<div><button class="text-button" type="button" data-action="photo-credits">Créditos das imagens</button></div>' : ''}</div>`;
   }
 
   function showResults() {
@@ -787,7 +787,7 @@
       ${photos.length ? `<div class="proposal-photo-grid" data-count="${photos.length}">${photos.map((src, index) => `<div class="vehicle-photo">
         <img src="${h(src)}" alt="${h(illustrative ? `Foto ilustrativa de ${name}` : `Foto ${index + 1} de ${name}`)}" referrerpolicy="no-referrer">
         <span hidden>Foto indisponível</span></div>`).join('')}</div>` : ''}
-      ${illustrative ? `<p class="proposal-photo-caption"><strong>Foto ilustrativa</strong> · Ano, versão e cor podem variar. ${photoCredit(vehicle.illustration)}</p>` : ''}
+      ${illustrative ? '<p class="proposal-photo-caption"><strong>Foto ilustrativa</strong> · Ano, versão e cor podem variar.</p>' : ''}
       ${album ? `<a class="proposal-album" href="${h(album)}" target="_blank" rel="noopener noreferrer">Mais fotos do veículo</a>` : ''}
     </section>`;
   }
@@ -818,6 +818,7 @@
     if (G.number(item.payoff)) tradeRows.push(['Quitação', G.brl(item.payoff)]);
     tradeRows.push(['Crédito líquido', G.brl(values.trade)]);
     const photos = proposalDocumentPhotos(vehicle, item.vehicle);
+    const illustration = vehicle && vehicleMedia(vehicle).illustrative ? vehicle.illustration : null;
 
     const firstName = item.customer.split(/\s+/)[0];
     const defaultMessage = `Olá, ${firstName}! Segue em anexo a proposta do ${item.vehicle}, com as condições da negociação. Se tiver alguma dúvida, estou à disposição.`;
@@ -874,6 +875,7 @@
         </div>
       </section>` : ''}
       ${item.customerNote ? `<section class="proposal-document-note"><h3>Observações</h3><p>${h(item.customerNote)}</p></section>` : ''}
+      ${illustration ? `<p class="proposal-document-small proposal-image-credit">Créditos da foto: ${photoCredit(illustration)}</p>` : ''}
     </article>`;
     const printDocument = dialog.querySelector('.proposal-document').cloneNode(true);
     printDocument.removeAttribute('aria-labelledby');
@@ -1029,7 +1031,7 @@
       <div class="stock-details-grid">
         <div class="stack">
           ${vehiclePhoto(photo, `${illustrative ? 'Foto ilustrativa' : 'Foto de capa'} de ${name}`)}
-          ${illustrative ? `<div>${tag('Foto ilustrativa', 'amber')}<p class="field-note">${photoCredit(vehicle.illustration)}</p></div>` : ''}
+          ${illustrative ? `<div>${tag('Foto ilustrativa', 'amber')}</div>` : ''}
           ${album ? `<div class="toolbar">${link('Mais fotos', album, false, true)}</div>` : ''}
         </div>
         <div class="stack">
@@ -1048,6 +1050,15 @@
       if (response.ok) text = (await response.json()).vin ?? 'Indisponível';
     } catch {}
     if (dialog.open && output.isConnected) output.textContent = text;
+  }
+
+  function showPhotoCredits() {
+    const illustrations = new Map(comeriStock().filter((vehicle) => vehicleMedia(vehicle).illustrative)
+      .map((vehicle) => [vehicle.illustration.image, vehicle.illustration]));
+    dialog.innerHTML = `<h2 id="dialog-title">Créditos das imagens</h2><div class="list">${[...illustrations.values()].map((illustration) =>
+      `<div class="list-item"><div><strong>${h(illustration.title)}</strong><p>${photoCredit(illustration)}</p></div></div>`).join('')}</div>
+      <div class="dialog-actions">${button('Fechar', 'cancel-dialog')}</div>`;
+    dialog.showModal();
   }
 
   function stockAutoAvaliarDialog(id) {
@@ -1625,7 +1636,8 @@
       if (form) loadFipeOptions(form, form.dataset.fipeStep);
     },
     'sale-dialog': saleDialog, 'loss-dialog': lossDialog, 'stock-dialog': stockDialog, 'rule-dialog': ruleDialog,
-    'stock-photos': stockPhotosDialog, 'stock-details': showStockDetails, 'stock-autoavaliar': stockAutoAvaliarDialog, 'stock-autoavaliar-edit': stockAutoAvaliarEdit,
+    'stock-photos': stockPhotosDialog, 'stock-details': showStockDetails, 'photo-credits': showPhotoCredits,
+    'stock-autoavaliar': stockAutoAvaliarDialog, 'stock-autoavaliar-edit': stockAutoAvaliarEdit,
     'cancel-dialog': () => dialog.close(), 'export-rules': downloadRules, compare,
     'print-proposal': printProposalDocument,
     'download-proposal': downloadProposalFile,
