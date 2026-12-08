@@ -29,6 +29,7 @@
   const profileWork = new Map();
   let draft = G.emptyProposal();
   let assessment = {};
+  let tradeResults = [];
   const fipeOptions = new Map();
   const fipeApi = 'https://fipe.parallelum.com.br/api/v2/cars';
   const fipeSource = 'FipeAPI (Parallelum)';
@@ -171,6 +172,7 @@
     roadmap = null;
     draft = G.emptyProposal();
     assessment = {};
+    tradeResults = [];
     wa = emptyWhatsapp();
     proposalFilter = { query: '', status: '' };
     stockFilter = { query: '', store: '', budget: '', transmission: '', type: '' };
@@ -356,19 +358,28 @@
   }
 
   function evaluationSummary() {
-    if (!G.number(assessment.fipe)) return '<p class="notice">Informe um valor de referência para calcular a avaliação.</p>';
+    const prior = assessment.autoAvaliar;
+    const history = prior ? `<div class="stack section-line">
+      <h3>Avaliação no Auto Avaliar</h3>
+      <p class="field-note">${h([G.dateLabel(prior.date), prior.store, prior.status].filter(Boolean).join(' · '))}</p>
+      ${summary([['Valor avaliado', prior.appraisal > 0 ? G.brl(prior.appraisal) : 'Indisponível'], ['Gasto previsto', prior.expenses == null ? 'Indisponível' : G.brl(prior.expenses)]])}
+      <div class="toolbar">${link('Abrir avaliação original', autoAvaliarUrl(prior.id), false, true)}
+        ${prior.appraisal > 0 ? button('Usar valor avaliado na proposta', 'use-evaluation', { id: 'autoavaliar' }) : ''}</div>
+    </div>` : '';
+    if (!G.number(assessment.fipe)) return '<p class="notice">Informe um valor de referência para calcular a avaliação.</p>' + history;
     const result = G.evaluate(assessment, data.rules, data.exceptions);
     return `<p class="field-note">${h(result.rule.name)}</p>` + summary([
       ['Preço sugerido de anúncio', G.brl(result.listing)], ['Ajuste por quilometragem', G.brl(result.deduction)],
       ['Gastos estimados', G.brl(result.expenses)], ['Margem-alvo', G.brl(result.margin)],
       ['Teto de compra na troca', G.brl(result.ceiling), true],
-    ]);
+    ]) + history;
   }
 
   function showEvaluation() {
     return heading('Avaliação da troca', 'Calcule o teto de compra, o preço de anúncio e a margem estimada.', profile.role === 'admin' ? link('Regras da loja', '#regras') : '') +
       `<div class="grid"><section class="card"><div class="card-head"><div><h2>Veículo recebido</h2><p>Busque o valor FIPE ou preencha os dados manualmente.</p></div></div>
         <form id="evaluation-form" class="card-body stack">
+          ${serverLogin ? `<div class="toolbar">${button('Buscar no Auto Avaliar', 'trade-lookup', { primary: true })}</div>` : ''}
           <div class="fields four" id="evaluation-catalog">${catalogFields('ev-', assessment)}</div>
           <div class="fields">
             ${field('Quilometragem', 'km', assessment.km, { type: 'number', attrs: 'min="0" step="1" inputmode="numeric"' })}
@@ -382,7 +393,7 @@
           <div class="fields">${amount('Reparos (R$)', 'repair', assessment.repair)}${amount('Documentação (R$)', 'docs', assessment.docs)}${amount('Gastos adicionais (R$)', 'extra', assessment.extra)}</div>
         </form>
       </section>
-      ${card('Resumo da avaliação', `<div class="stack" id="evaluation-summary">${evaluationSummary()}</div><div class="toolbar section-line">${button('Usar em uma proposta', 'use-evaluation', { primary: true })}</div>`, { description: 'Estimativa baseada nas regras configuradas no piloto.' })}</div>`;
+      ${card('Resumo da avaliação', `<div class="stack" id="evaluation-summary">${evaluationSummary()}</div><div class="toolbar section-line">${button('Usar teto de compra na proposta', 'use-evaluation', { primary: true })}</div>`, { description: 'Estimativa baseada nas regras configuradas no piloto.' })}</div>`;
   }
 
   function proposalSummary() {
@@ -397,7 +408,10 @@
 
   function financialFields() {
     const fields = [amount('Preço negociado (R$)', 'price', draft.price, true, '', 0.01)];
-    if (G.hasTrade(draft.kind)) fields.push(amount('Avaliação da troca (R$)', 'trade', draft.trade, true), amount('Quitação do veículo (R$)', 'payoff', draft.payoff));
+    if (G.hasTrade(draft.kind)) {
+      if (draft.tradeVehicle) fields.push(`<p class="field-note wide">Veículo recebido na troca · ${h(draft.tradeVehicle)}</p>`);
+      fields.push(amount('Avaliação da troca (R$)', 'trade', draft.trade, true), amount('Quitação do veículo (R$)', 'payoff', draft.payoff));
+    }
     if (G.hasFinance(draft.kind)) fields.push(amount('Entrada em dinheiro (R$)', 'cash', draft.cash), amount('Parcela informada pelo banco (R$)', 'payment', draft.payment), select('Número de parcelas', 'term', draft.term, G.terms.map((term) => [term, `${term}x`]), { first: 'Selecione' }));
     return fields.join('');
   }
@@ -1126,6 +1140,66 @@
     loadFipeOptions(dialog.querySelector('form'), 'fipeBrand');
   }
 
+  function showTradeLookup() {
+    tradeResults = [];
+    showDialog('Buscar avaliação no Auto Avaliar', 'trade-lookup', 'Buscar pela placa', `
+      ${field('Placa completa', 'plate', '', { required: true, placeholder: 'Ex.: ABC1D23', attrs: 'maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"' })}
+      <div id="trade-lookup-results" class="stack" aria-live="polite"></div>`);
+  }
+
+  async function lookupTrade(form) {
+    const output = form.querySelector('#trade-lookup-results');
+    const control = form.querySelector('[type="submit"]');
+    const plate = G.fullPlate(form.elements.plate.value);
+    form.querySelector('[role="alert"]').hidden = true;
+    tradeResults = [];
+    if (!plate) {
+      output.replaceChildren();
+      return formError(form, 'Digite a placa completa no padrão antigo ou Mercosul.');
+    }
+    control.disabled = true;
+    form.elements.plate.readOnly = true;
+    output.innerHTML = '<p class="field-note">Buscando avaliações…</p>';
+    try {
+      const response = await fetch('/api/trade-lookup', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plate }), signal: AbortSignal.timeout(12000),
+      });
+      const data = await response.json();
+      if (!dialog.open || !dialog.contains(form)) return;
+      if (!response.ok) return formError(form, data.error || 'Não foi possível consultar o Auto Avaliar.');
+      tradeResults = data.results;
+      output.innerHTML = `<p class="field-note">Relatórios até ${h(G.dateLabel(data.lastDate))}.</p>
+        ${tradeResults.length ? tradeResults.map((result, index) => `<section class="list-item">
+          <div><strong>${h(G.vehicleName(result))}</strong><p>${h([G.dateLabel(result.date), result.store, result.status].filter(Boolean).join(' · '))}</p>
+          ${result.appraisal > 0 ? `<p>Valor avaliado: ${h(G.brl(result.appraisal))}</p>` : ''}</div>
+          ${button('Usar dados da avaliação', 'trade-apply', { id: index, primary: index === 0 })}
+        </section>`).join('') : '<p>Nenhuma avaliação encontrada para essa placa nos relatórios importados.</p>'}`;
+    } catch {
+      if (dialog.open && dialog.contains(form)) formError(form, 'Não foi possível consultar o Auto Avaliar. Tente novamente.');
+    } finally {
+      if (output.textContent === 'Buscando avaliações…') output.replaceChildren();
+      control.disabled = false;
+      form.elements.plate.readOnly = false;
+    }
+  }
+
+  function applyTradeLookup(index) {
+    const result = tradeResults[index];
+    if (!result || !dialog.querySelector('[data-form="trade-lookup"]')) return;
+    assessment = {
+      brand: result.brand, model: result.model, version: result.version, year: result.year,
+      km: result.km ?? '', fipe: result.fipe > 0 ? result.fipe : '', fipeMonth: '',
+      fipeSource: result.fipe > 0 ? 'Auto Avaliar · referência histórica' : '',
+      fipeCode: result.fipeCode, fipeReference: result.fipeCode ? 'Auto Avaliar' : '',
+      extra: result.expenses ?? '', autoAvaliar: result,
+    };
+    tradeResults = [];
+    dialog.close();
+    render();
+    notify('Dados do Auto Avaliar preenchidos. Revise os valores antes da proposta.');
+  }
+
   async function getFipe(path) {
     const response = await fetch(`${fipeApi}/${path}`, { signal: AbortSignal.timeout(10000) });
     if (response.status === 429) throw new Error('A FipeAPI atingiu o limite de consultas. Tente mais tarde ou preencha o valor manualmente.');
@@ -1199,6 +1273,10 @@
         throw new Error('A FipeAPI retornou uma cotação incompleta. Tente novamente ou preencha o valor manualmente.');
       }
       if (!dialog.open || !dialog.contains(form)) return;
+      if (assessment.autoAvaliar && assessment.autoAvaliar.fipeCode !== quote.codeFipe) {
+        delete assessment.autoAvaliar;
+        assessment.extra = '';
+      }
       assessment = {
         ...assessment,
         brand: quote.brand.replace(/^VW\s*-\s*Volkswagen$/i, 'Volkswagen').replace(/^GM\s*-\s*Chevrolet$/i, 'Chevrolet'),
@@ -1237,11 +1315,15 @@
     document.getElementById('evaluation-fipe-code')?.remove();
   }
 
-  function useEvaluation() {
-    if (!G.number(assessment.fipe)) return notify('Informe o valor de referência para usar a avaliação.');
-    draft = { ...draft, kind: G.hasFinance(draft.kind) ? 'Troca + financiamento' : 'Troca + à vista', trade: G.evaluate(assessment, data.rules, data.exceptions).ceiling };
+  function useEvaluation(source) {
+    const historical = source === 'autoavaliar';
+    if (historical ? !(assessment.autoAvaliar?.appraisal > 0) : !G.number(assessment.fipe)) {
+      return notify('Informe o valor de referência para usar a avaliação.');
+    }
+    const value = historical ? assessment.autoAvaliar.appraisal : G.evaluate(assessment, data.rules, data.exceptions).ceiling;
+    draft = { ...draft, kind: G.hasFinance(draft.kind) ? 'Troca + financiamento' : 'Troca + à vista', trade: value, tradeVehicle: G.vehicleName(assessment) };
     go('propostas');
-    notify('Teto de compra preenchido no campo de avaliação da troca.');
+    notify(historical ? 'Valor do Auto Avaliar preenchido na troca.' : 'Teto de compra preenchido no campo de avaliação da troca.');
   }
 
   function saveProposal(form, intent) {
@@ -1249,7 +1331,7 @@
     const previous = findProposal(draft.id);
     const copy = intent === 'copy';
     const item = { ...draft, ...fields, updated: new Date().toISOString() };
-    if (!G.hasTrade(item.kind)) Object.assign(item, { trade: '', payoff: '' });
+    if (!G.hasTrade(item.kind)) Object.assign(item, { trade: '', payoff: '', tradeVehicle: '' });
     if (!G.hasFinance(item.kind)) Object.assign(item, { cash: '', payment: '', term: '' });
     if (!item.customer || !item.vehicle) return formError(form, 'Preencha o cliente e o veículo.');
     if (G.hasFinance(item.kind) && Boolean(G.number(item.payment)) !== Boolean(item.term)) return formError(form, 'Preencha a parcela e a quantidade conforme a cotação, ou deixe ambos em branco.');
@@ -1486,7 +1568,12 @@
       const options = [...new Set(G.catalog.filter((item) => prior.every((fieldName) => !G.clean(value[fieldName]) || G.norm(item[fieldName]) === G.norm(value[fieldName]))).map((item) => item[subsequent]))];
       optionsRoot.querySelector(`#${prefix}${subsequent}-options`).innerHTML = options.map((option) => `<option value="${h(option)}"></option>`).join('');
     }
-    if (prefix === 'ev-' && changed && assessment.fipeCode) {
+    if (prefix === 'ev-' && changed && (assessment.fipeCode || assessment.autoAvaliar)) {
+      if (assessment.autoAvaliar) {
+        delete assessment.autoAvaliar;
+        assessment.extra = '';
+        document.querySelector('#evaluation-form [name="extra"]').value = '';
+      }
       clearFipeMetadata();
       assessment.fipe = '';
       assessment.fipeMonth = '';
@@ -1627,9 +1714,18 @@
     fields.querySelectorAll('input').forEach((input) => { input.required = trade; });
   });
 
+  dialog.addEventListener('input', (event) => {
+    const form = event.target.closest('form[data-form="trade-lookup"]');
+    if (!form || event.target.name !== 'plate') return;
+    tradeResults = [];
+    form.querySelector('#trade-lookup-results').replaceChildren();
+    form.querySelector('[role="alert"]').hidden = true;
+  });
+
   const actions = {
     logout,
     'new-proposal': newProposal, 'open-proposal': openProposal, 'sample-fipe': sampleFipe, 'use-evaluation': useEvaluation,
+    'trade-lookup': showTradeLookup, 'trade-apply': applyTradeLookup,
     'lookup-fipe': showFipeLookup,
     'retry-fipe': () => {
       const form = dialog.querySelector('[data-form="fipe-lookup"]');
@@ -1714,6 +1810,7 @@
       persist('Regra geral salva.');
       render();
     } else if (form.dataset.form === 'fipe-lookup') applyFipeQuote(form);
+    else if (form.dataset.form === 'trade-lookup') lookupTrade(form);
     else if (dialog.contains(form)) saveDialog(form);
   });
 

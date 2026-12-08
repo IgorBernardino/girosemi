@@ -2,6 +2,7 @@
   "name": "giro-seminovos",
   "private": true,
   "dependencies": {
+    "@vercel/blob": "^2.9.0",
     "jspdf": "4.2.1"
   }
 }
