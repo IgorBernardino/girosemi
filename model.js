@@ -28,6 +28,10 @@
     if (!/^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(plate)) return '';
     return plate.replace(/^(....)(\d)/, (_, start, digit) => start + 'ABCDEFGHIJ'[Number(digit)]);
   }
+  function plateSuffix(value) {
+    const suffix = clean(value).toUpperCase().replace(/[\s-]/g, '');
+    return /^\d[A-Z0-9]\d{2}$/.test(suffix) ? fullPlate('AAA' + suffix).slice(-4) : '';
+  }
   const hasTrade = (kind) => clean(kind).startsWith('Troca');
   const hasFinance = (kind) => norm(kind).includes('financiamento');
   const vehicleName = ({ brand, model, version, year } = {}) => [brand, model, version, year].filter(Boolean).join(' ');
@@ -244,6 +248,6 @@
     return objectionPatterns.find(([, pattern]) => pattern.test(value))?.[0] ?? 'Outro';
   }
 
-  root.Giro = { catalog, terms, kinds, labels, clean, number, brl, formatNumber, norm, fullPlate, hasTrade, hasFinance, vehicleName, shortName, dateKey, dateLabel, emptyProposal, seed, evaluate, deal, monthly, proposalMessage, replies, detectObjection };
+  root.Giro = { catalog, terms, kinds, labels, clean, number, brl, formatNumber, norm, fullPlate, plateSuffix, hasTrade, hasFinance, vehicleName, shortName, dateKey, dateLabel, emptyProposal, seed, evaluate, deal, monthly, proposalMessage, replies, detectObjection };
   if (typeof module === 'object' && module.exports) module.exports = root.Giro;
 })(globalThis);

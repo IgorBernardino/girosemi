@@ -73,7 +73,11 @@ def rows(file):
 
 
 def build(reports, key):
+    def lookup_key(value):
+        return hmac.new(key, value.encode("ascii"), hashlib.sha256).hexdigest()[:24]
+
     by_plate = defaultdict(dict)
+    tails = defaultdict(set)
     dates = set()
     for report in reports:
         for row in rows(report):
@@ -96,7 +100,8 @@ def build(reports, key):
                 fipe=amount(row["fipe"]), fipeCode=code if re.fullmatch(r"[0-9]{6}-[0-9]", code) else "",
                 appraisal=amount(row["appraisal"]), expenses=amount(row["expenses"]),
             )
-            digest = hmac.new(key, plate.encode("ascii"), hashlib.sha256).hexdigest()[:24]
+            digest = lookup_key(plate)
+            tails[lookup_key("suffix:" + plate[-4:])].add(digest)
             current = by_plate[digest].get(identifier)
             if current is None or when >= current[0]:
                 by_plate[digest][identifier] = (when, record)
@@ -106,7 +111,10 @@ def build(reports, key):
     for digest, candidates in by_plate.items():
         order = sorted(candidates.values(), key=lambda item: (item[0], int(item[1]["id"])), reverse=True)
         index[digest] = [record for _, record in order[:5]]
-    return {"firstDate": min(dates), "lastDate": max(dates), "index": index}
+    return {
+        "firstDate": min(dates), "lastDate": max(dates), "index": index,
+        "tails": {digest: sorted(plates) for digest, plates in tails.items()},
+    }
 
 
 def main():

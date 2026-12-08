@@ -5,6 +5,7 @@ import Giro from '../model.js';
 import { currentProfile, json, sameOrigin } from './session.mjs';
 
 let cachedIndex;
+const partialResultLimit = 12;
 
 function loadIndex(pathname) {
   if (cachedIndex?.pathname === pathname && cachedIndex.expires > Date.now()) return cachedIndex.promise;
@@ -37,16 +38,23 @@ export default async function handler(req, res) {
   if (req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 415, { error: 'Formato inválido.' });
   try {
     if (!currentProfile(req.headers.cookie)) return json(res, 401, { error: 'Entre novamente para consultar avaliações.' });
-    const input = req.body?.plate;
-    const plate = typeof input === 'string' && input.length <= 20 ? Giro.fullPlate(input) : '';
-    if (!plate) return json(res, 400, { error: 'Informe a placa completa do veículo de troca.' });
+    const value = req.body?.plate;
+    const input = typeof value === 'string' && value.length <= 20 ? value : '';
+    const plate = Giro.fullPlate(input);
+    const suffix = plate ? '' : Giro.plateSuffix(input);
+    if (!plate && !suffix) return json(res, 400, { error: 'Informe a placa completa ou os quatro caracteres finais.' });
     const { key, pathname } = JSON.parse(process.env.GIRO_AAV_LOOKUP || '{}');
     if (!/^[a-f0-9]{64}$/.test(key ?? '') || !/^avaliacoes-[\w-]+\.json\.gz$/.test(pathname ?? '')) {
       throw new Error('Consulta indisponível');
     }
-    const digest = createHmac('sha256', Buffer.from(key, 'hex')).update(plate).digest('hex').slice(0, 24);
-    const { index, lastDate } = await loadIndex(pathname);
-    return json(res, 200, { results: Object.hasOwn(index, digest) ? index[digest] : [], lastDate });
+    const lookupValue = plate || `suffix:${suffix}`;
+    const digest = createHmac('sha256', Buffer.from(key, 'hex')).update(lookupValue).digest('hex').slice(0, 24);
+    const { index, tails, lastDate } = await loadIndex(pathname);
+    if (plate) return json(res, 200, { results: index[digest] ?? [], lastDate });
+    if (!tails) throw new Error('Índice de finais indisponível');
+    const matches = (tails[digest] ?? []).map((plateKey) => index[plateKey][0]);
+    matches.sort((a, b) => b.date.localeCompare(a.date) || Number(b.id) - Number(a.id));
+    return json(res, 200, { results: matches.slice(0, partialResultLimit), lastDate, vehicleCount: matches.length });
   } catch {
     return json(res, 503, { error: 'O histórico do Auto Avaliar está indisponível. Você pode preencher a troca manualmente.' });
   }

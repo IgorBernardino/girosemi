@@ -1143,19 +1143,20 @@
   function showTradeLookup() {
     tradeResults = [];
     showDialog('Buscar avaliação no Auto Avaliar', 'trade-lookup', 'Buscar pela placa', `
-      ${field('Placa completa', 'plate', '', { required: true, placeholder: 'Ex.: ABC1D23', attrs: 'maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"' })}
+      ${field('Placa completa ou final da placa', 'plate', '', { required: true, placeholder: 'Ex.: ABC1D23 ou 1D23', attrs: 'maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"' })}
       <div id="trade-lookup-results" class="stack" aria-live="polite"></div>`);
   }
 
   async function lookupTrade(form) {
     const output = form.querySelector('#trade-lookup-results');
     const control = form.querySelector('[type="submit"]');
-    const plate = G.fullPlate(form.elements.plate.value);
+    const input = form.elements.plate.value;
+    const plate = G.fullPlate(input) || G.plateSuffix(input);
     form.querySelector('[role="alert"]').hidden = true;
     tradeResults = [];
     if (!plate) {
       output.replaceChildren();
-      return formError(form, 'Digite a placa completa no padrão antigo ou Mercosul.');
+      return formError(form, 'Digite a placa completa ou os quatro caracteres finais.');
     }
     control.disabled = true;
     form.elements.plate.readOnly = true;
@@ -1169,12 +1170,15 @@
       if (!dialog.open || !dialog.contains(form)) return;
       if (!response.ok) return formError(form, data.error || 'Não foi possível consultar o Auto Avaliar.');
       tradeResults = data.results;
+      const count = data.vehicleCount;
       output.innerHTML = `<p class="field-note">Relatórios até ${h(G.dateLabel(data.lastDate))}.</p>
+        ${count > 1 ? `<p class="field-note">${h(count)} veículos com esse final. Confira o modelo, a data e a loja antes de selecionar.</p>` : ''}
+        ${count > tradeResults.length ? `<p class="field-note">Exibindo ${tradeResults.length} resultados. Digite a placa completa para refinar a busca.</p>` : ''}
         ${tradeResults.length ? tradeResults.map((result, index) => `<section class="list-item">
           <div><strong>${h(G.vehicleName(result))}</strong><p>${h([G.dateLabel(result.date), result.store, result.status].filter(Boolean).join(' · '))}</p>
           ${result.appraisal > 0 ? `<p>Valor avaliado: ${h(G.brl(result.appraisal))}</p>` : ''}</div>
           ${button('Usar dados da avaliação', 'trade-apply', { id: index, primary: index === 0 })}
-        </section>`).join('') : '<p>Nenhuma avaliação encontrada para essa placa nos relatórios importados.</p>'}`;
+        </section>`).join('') : '<p>Nenhuma avaliação encontrada nos relatórios importados.</p>'}`;
     } catch {
       if (dialog.open && dialog.contains(form)) formError(form, 'Não foi possível consultar o Auto Avaliar. Tente novamente.');
     } finally {
