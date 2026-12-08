@@ -128,7 +128,6 @@ select { appearance: none; padding-right: 1.7rem; background-image: linear-gradi
 .summary div { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; border-top: 1px solid var(--line); padding: .57rem 0; }
 .summary dt { color: var(--muted); font-size: .89rem; }
 .summary dd { margin: 0; font-weight: 700; white-space: nowrap; }
-.autoavaliar-details .summary dd { white-space: normal; text-align: right; overflow-wrap: anywhere; }
 .summary div.highlight { border-top: 0; background: #eeebff; border-radius: .58rem; padding: .65rem; margin-top: .32rem; }
 .summary .highlight dt, .summary .highlight dd { color: #4231a1; }
 .summary .highlight dd { font-size: 1.2rem; letter-spacing: -.03em; }
@@ -154,17 +153,30 @@ dialog::backdrop { background: #131b38a8; }
 dialog h2 { margin-bottom: .75rem; }
 dialog p { color: var(--muted); }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .55rem; margin-top: .85rem; }
-#dialog:has(.stock-details) { width: min(calc(100% - 1rem), 54rem); max-height: 92dvh; padding: 0; }
-.stock-details-header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1.2rem; padding: 1.15rem; border-bottom: 1px solid var(--line); }
-.stock-details-header h2 { margin-bottom: .18rem; }
-.stock-details-header .price { font-size: 1.24rem; white-space: nowrap; }
-.stock-details-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.15rem; padding: 1.15rem; }
-.stock-details .summary dd { white-space: normal; text-align: right; overflow-wrap: anywhere; }
-.stock-vin { display: grid; gap: .15rem; margin: 0; padding: .65rem .82rem; border-radius: .55rem; background: var(--bg); }
-.stock-vin dt { color: var(--muted); font-size: .82rem; font-weight: 650; }
-.stock-vin dd { margin: 0; font-family: ui-monospace, Consolas, monospace; font-weight: 650; overflow-wrap: anywhere; }
+#dialog:has(.stock-details) { width: min(calc(100% - 1rem), 48rem); max-height: 92dvh; padding: 0; }
+.stock-details-header { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .9rem 1.25rem; padding: clamp(1rem, 3.6vw, 1.6rem); background: var(--nav); color: var(--paper); }
+.stock-details-header h2 { margin: .35rem 0 .15rem; font-size: clamp(1.55rem, 4.5vw, 2.35rem); line-height: 1.1; }
+.stock-details-header p, .stock-details-location { color: #c5cde1; }
+.stock-details-location { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .7rem; font-size: .83rem; }
+.stock-details-price { display: grid; gap: .12rem; padding: .58rem .88rem; border-radius: .65rem; background: #302861; }
+.stock-details-price span { font-size: .78rem; color: #ddd8fc; }
+.stock-details-price strong { font-size: 1.3rem; }
+.stock-details-content { display: grid; gap: .95rem; padding: clamp(.85rem, 3.2vw, 1.25rem); }
+.stock-details-media { margin: 0; }
+.stock-details-media .vehicle-photo { aspect-ratio: auto; height: clamp(10rem, 48vw, 19rem); background: var(--bg); }
+.stock-details-media figcaption { justify-content: space-between; margin-top: .5rem; }
+.stock-details-media figcaption a { margin-left: auto; }
+.stock-details-specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr)); gap: .55rem; margin: 0; }
+.stock-details-specs > div { min-width: 0; padding: .55rem .7rem; border-radius: .55rem; background: var(--bg); }
+.stock-details-specs dt { color: var(--muted); font-size: .78rem; }
+.stock-details-specs dd { margin: .13rem 0 0; font-size: .92rem; font-weight: 650; overflow-wrap: anywhere; }
+.stock-details-specs .stock-vin { grid-column: 1 / -1; }
+.stock-vin dd { font-family: ui-monospace, Consolas, monospace; }
+.stock-evaluation { border: 1px solid var(--line); border-radius: .65rem; }
+.stock-evaluation > summary { padding: .75rem .85rem; color: var(--primary); font-size: .88rem; font-weight: 700; cursor: pointer; }
+.stock-evaluation-content { padding: 0 .85rem .85rem; }
+.stock-evaluation .summary dd { white-space: normal; text-align: right; overflow-wrap: anywhere; }
 .stock-details-actions { position: sticky; bottom: 0; margin: 0; padding: .85rem 1.15rem; border-top: 1px solid var(--line); background: var(--paper); }
-@media (max-width: 38rem) { .stock-details-grid { grid-template-columns: 1fr; } }
 #dialog:has(.proposal-document) { width: min(calc(100% - 1rem), 49rem); max-height: 92dvh; padding: 0; }
 .proposal-document-actions { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; padding: .75rem 1rem; background: #f7f8fc; border-bottom: 1px solid var(--line); font-size: .9rem; font-weight: 650; }
 .proposal-document-actions .field-note { font-weight: 400; }

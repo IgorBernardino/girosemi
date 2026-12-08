@@ -455,13 +455,6 @@
     return /^\d{1,15}$/.test(id ?? '') ? `https://apps.autoavaliar.com.br/usbi#/app/avaliacoes/avaliacao/${id}` : '';
   }
 
-  function stockAutoAvaliarButton(vehicle) {
-    if (autoAvaliarUrl(autoAvaliarFor(vehicle)?.evaluationId)) {
-      return button('Ficha Auto Avaliar', 'stock-autoavaliar', { id: vehicle.id, small: true });
-    }
-    return profile.role === 'admin' ? button('Vincular Auto Avaliar', 'stock-autoavaliar-edit', { id: vehicle.id, small: true }) : '';
-  }
-
   function safePhotoLink(value) {
     try {
       const url = new URL(value);
@@ -499,7 +492,7 @@
     return `<div class="stack">${vehiclePhoto(photo, description)}<div><h3>${h(name)}</h3><p class="field-note">${h([vehicle.store, vehicle.yearRange, vehicle.color, vehicle.plateEnd && `Placa final ${vehicle.plateEnd}`, stockMileage(vehicle) || 'Quilometragem a confirmar'].filter(Boolean).join(' · '))}</p></div>
       ${illustrativePhoto ? `<div class="toolbar">${tag('Foto ilustrativa', 'amber')}<span class="field-note">Ano, versão e cor podem variar.</span></div>` : ''}
       ${vehicle.status ? `<p class="notice">Situação no relatório: ${h(vehicle.status)}. Confirme a disponibilidade com a loja.</p>` : ''}
-      <div class="toolbar">${album ? link('Mais fotos', album, true, true) : button('Mais fotos', '', { disabled: true })}${profile.role === 'admin' ? button('Editar links das fotos', 'stock-photos', { id: vehicle.id, small: true }) : ''}${stockAutoAvaliarButton(vehicle)}</div>
+      <div class="toolbar">${album ? link('Mais fotos', album, true, true) : button('Mais fotos', '', { disabled: true })}${profile.role === 'admin' ? button('Editar links das fotos', 'stock-photos', { id: vehicle.id, small: true }) : ''}${button('Ver ficha', 'stock-details', { id: vehicle.id, small: true })}</div>
       ${album ? '' : '<p class="field-note">Álbum ainda não vinculado a esta unidade.</p>'}</div>`;
   }
 
@@ -669,7 +662,7 @@
     if (!visible.length) return `<div class="card">${empty('Nenhum veículo encontrado. Ajuste os filtros ou cadastre um veículo.')}</div>`;
     const cards = visible.map((item) => `<section class="card stock-item">${stockCover(item)}<div class="card-head"><div>${item.status ? tag(item.status, 'amber') : ''}<h2>${h(G.shortName(item))}</h2><p>${h([item.version, item.yearRange || item.year].filter(Boolean).join(' · '))}</p></div></div><div class="card-body stack">
       <div><strong class="price">${item.price > 0 ? h(G.brl(item.price)) : 'Sob consulta'}</strong><p class="field-note">${h([item.store, item.color, item.plateEnd && `Placa final ${item.plateEnd}`].filter(Boolean).join(' · '))}</p><p class="field-note">${h([item.transmission, stockMileage(item) || 'Quilometragem a confirmar'].filter(Boolean).join(' · '))}</p>${budget ? `<p class="field-note">${h(G.brl(budget - item.price))} abaixo do orçamento</p>` : ''}</div>
-      <div class="toolbar">${button('Ver ficha', 'stock-details', { id: item.id, primary: true })}${profile.role === 'admin' ? button(item.id.startsWith('vw-report-') ? 'Editar fotos' : 'Editar', item.id.startsWith('vw-report-') ? 'stock-photos' : 'stock-dialog', { id: item.id }) : ''}${stockAutoAvaliarButton(item)}</div></div></section>`);
+      <div class="toolbar">${button('Ver ficha', 'stock-details', { id: item.id, primary: true })}${profile.role === 'admin' ? button(item.id.startsWith('vw-report-') ? 'Editar fotos' : 'Editar', item.id.startsWith('vw-report-') ? 'stock-photos' : 'stock-dialog', { id: item.id }) : ''}</div></div></section>`);
     const pagination = !alternatives && pageCount > 1 ? `<div class="toolbar">${button('Página anterior', 'stock-page', { id: stockPage - 1, disabled: stockPage <= 1 })}<span class="field-note">Página ${stockPage} de ${pageCount}</span>${button('Próxima página', 'stock-page', { id: stockPage + 1, disabled: stockPage >= pageCount })}</div>` : '';
     return `<p class="field-note">${vehicles.length} veículo(s) encontrado(s).${alternatives ? ' Até três alternativas são exibidas.' : ''}</p><div class="tri-grid">${cards.join('')}</div>${pagination}`;
   }
@@ -1027,35 +1020,38 @@
     if (!vehicle) return;
     const { photo, illustrative, album } = vehicleMedia(vehicle);
     const name = G.vehicleName(vehicle);
+    const record = autoAvaliarFor(vehicle);
     const hasVinLookup = serverLogin && /^vw-report-[a-f0-9]{16}$/.test(id);
     const stats = [
-      ['Marca e modelo', [vehicle.brand, vehicle.model].filter(Boolean).join(' ')],
-      ['Versão', vehicle.version],
       ['Ano/modelo', vehicle.yearRange || vehicle.year],
       ['Quilometragem', stockMileage(vehicle) || 'A confirmar'],
       ['Cor', vehicle.color],
-      ['Câmbio', vehicle.transmission || autoAvaliarFor(vehicle)?.transmission],
+      ['Câmbio', vehicle.transmission || record?.transmission],
       ['Final da placa', vehicle.plateEnd],
-      ['Unidade', vehicle.store],
-      ['Situação no relatório', vehicle.status],
     ].filter(([, value]) => G.clean(value));
     dialog.innerHTML = `<article class="stock-details">
-      <header class="stock-details-header"><div><h2 id="dialog-title">${h(name)}</h2><p class="field-note">Ficha do veículo</p></div>
-        <strong class="price">${vehicle.price > 0 ? h(G.brl(vehicle.price)) : 'Sob consulta'}</strong></header>
-      <div class="stock-details-grid">
-        <div class="stack">
+      <header class="stock-details-header">
+        <div>
+          <div class="stock-details-location">${vehicle.store ? h(vehicle.store) : ''}${vehicle.status ? tag(vehicle.status, vehicle.status === 'Bloqueado' ? 'amber' : 'neutral') : ''}</div>
+          <h2 id="dialog-title">${h([vehicle.brand, vehicle.model].filter(Boolean).join(' ') || name)}</h2>
+          ${vehicle.version ? `<p>${h(vehicle.version)}</p>` : ''}
+        </div>
+        <div class="stock-details-price"><span>Preço de anúncio</span><strong>${vehicle.price > 0 ? h(G.brl(vehicle.price)) : 'Sob consulta'}</strong></div>
+      </header>
+      <div class="stock-details-content">
+        ${photo || album ? `<figure class="stock-details-media">
           ${vehiclePhoto(photo, `${illustrative ? 'Foto ilustrativa' : 'Foto de capa'} de ${name}`)}
-          ${illustrative ? `<div>${tag('Foto ilustrativa', 'amber')}</div>` : ''}
-          ${album ? `<div class="toolbar">${link('Mais fotos', album, false, true)}</div>` : ''}
-        </div>
-        <div class="stack">
-          <dl class="stock-vin"><dt>Chassi</dt><dd id="stock-vin-value" aria-live="polite">${hasVinLookup ? 'Consultando…' : 'Indisponível'}</dd></dl>
-          ${summary(stats)}
-        </div>
+          ${illustrative || album ? `<figcaption class="toolbar">${illustrative ? tag('Foto ilustrativa', 'amber') : ''}${album ? link('Mais fotos', album, false, true) : ''}</figcaption>` : ''}
+        </figure>` : ''}
+        <dl class="stock-details-specs">
+          ${stats.map(([label, value]) => `<div><dt>${h(label)}</dt><dd>${h(value)}</dd></div>`).join('')}
+          <div class="stock-vin"><dt>Chassi</dt><dd id="stock-vin-value" aria-live="polite">${hasVinLookup ? 'Consultando…' : 'Indisponível'}</dd></div>
+        </dl>
+        ${stockEvaluationDetails(vehicle, record)}
       </div>
       <div class="dialog-actions stock-details-actions">${button('Fechar', 'cancel-dialog')}${button('Usar na proposta', 'stock-proposal', { id, primary: true, disabled: vehicle.status === 'Bloqueado' })}</div>
     </article>`;
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     if (!hasVinLookup) return;
     const output = dialog.querySelector('#stock-vin-value');
     let text = 'Chassi indisponível. Abra a ficha novamente para tentar.';
@@ -1075,22 +1071,23 @@
     dialog.showModal();
   }
 
-  function stockAutoAvaliarDialog(id) {
-    const vehicle = comeriStock().find((item) => item.id === id);
-    if (!vehicle) return;
-    const record = autoAvaliarFor(vehicle);
+  function stockEvaluationDetails(vehicle, record) {
     const url = autoAvaliarUrl(record?.evaluationId);
-    if (!url) return;
+    if (!url) return profile.role === 'admin'
+      ? `<div class="toolbar">${button('Vincular Auto Avaliar', 'stock-autoavaliar-edit', { id: vehicle.id, small: true })}</div>` : '';
     const rows = [['ID da avaliação', record.evaluationId], ...autoAvaliarFields.map(([key, label]) => [
       label, key === 'date' && record.date ? G.dateLabel(record.date) : record[key],
     ])].filter(([, value]) => G.clean(value));
-    dialog.innerHTML = `<h2 id="dialog-title">Ficha Auto Avaliar</h2>
-      <div class="stack autoavaliar-details"><p class="field-note">${h(stockLabel(vehicle))}</p>${summary(rows)}<div class="dialog-actions">
-        ${link('Abrir avaliação no Auto Avaliar', url, true, true)}
-        ${profile.role === 'admin' ? button('Editar vínculo', 'stock-autoavaliar-edit', { id }) : ''}
-        ${button('Fechar', 'cancel-dialog')}
-      </div></div>`;
-    if (!dialog.open) dialog.showModal();
+    return `<details class="stock-evaluation">
+      <summary>Avaliação vinculada no Auto Avaliar</summary>
+      <div class="stock-evaluation-content stack">
+        ${summary(rows)}
+        <div class="toolbar">
+          ${link('Abrir avaliação no Auto Avaliar', url, false, true)}
+          ${profile.role === 'admin' ? button('Editar vínculo', 'stock-autoavaliar-edit', { id: vehicle.id }) : ''}
+        </div>
+      </div>
+    </details>`;
   }
 
   function stockAutoAvaliarEdit(id) {
@@ -1737,7 +1734,7 @@
     },
     'sale-dialog': saleDialog, 'loss-dialog': lossDialog, 'stock-dialog': stockDialog, 'rule-dialog': ruleDialog,
     'stock-photos': stockPhotosDialog, 'stock-details': showStockDetails, 'photo-credits': showPhotoCredits,
-    'stock-autoavaliar': stockAutoAvaliarDialog, 'stock-autoavaliar-edit': stockAutoAvaliarEdit,
+    'stock-autoavaliar-edit': stockAutoAvaliarEdit,
     'cancel-dialog': () => dialog.close(), 'export-rules': downloadRules, compare,
     'print-proposal': printProposalDocument,
     'download-proposal': downloadProposalFile,
